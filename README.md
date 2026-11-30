@@ -6,8 +6,6 @@ A free, open-source **Email OTP (One-Time Password) verification API** with a ho
 [![Node.js](https://img.shields.io/badge/Node.js-20.12+-green.svg)](https://nodejs.org)
 [![Live Service](https://img.shields.io/badge/Live%20Service-Render-46E3B7.svg)](https://free-otp-service-zmco.onrender.com)
 
-- **[Part 1 — How to Use It in Your Project (For Developers)](#part-1--how-to-use-it-in-your-project)**
-- **[Part 2 — About This Project (What Was Built)](#part-2--about-this-project)**
 
 ---
 
