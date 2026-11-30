@@ -1,0 +1,6 @@
+{
+  "appName": "MyApp",
+  "subject": "Your {app} verification code",
+  "message": "Use this code to verify your email for {app}:",
+  "footer": "This code expires in 5 minutes. If you didn't request it, you can safely ignore this email."
+}

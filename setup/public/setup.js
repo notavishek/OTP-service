@@ -1,0 +1,288 @@
+// Setup page logic. Talks to the local setup server (/api/*) for preview and
+// test-email only.  No secrets are saved to the server — the user's Gmail
+// credentials stay in the browser and get baked into the integration code.
+
+const $ = (id) => document.getElementById(id);
+const templateFields = ['appName', 'subject', 'message', 'footer'];
+
+const DEFAULTS = {
+  appName: 'MyApp',
+  subject: 'Your {app} verification code',
+  message: 'Use this code to verify your email for {app}:',
+  footer: "This code expires in 5 minutes. If you didn't request it, you can safely ignore this email.",
+};
+
+const state = { lang: 'node' };
+
+// ---------- helpers ----------
+async function api(path, body) {
+  const options = body === undefined
+    ? {}
+    : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) };
+  try {
+    const res = await fetch(path, options);
+    const data = await res.json().catch(() => ({}));
+    return { ok: res.ok, data };
+  } catch {
+    return { ok: false, data: { error: 'Lost connection to the setup tool. Is "npm run setup" still running?' } };
+  }
+}
+
+function setStatus(text, kind = 'ok') {
+  const el = $('status');
+  el.textContent = text;
+  el.className = kind === 'error' ? 'status error' : 'status';
+  el.hidden = !text;
+}
+
+function showErrors(errors = {}) {
+  for (const name of ['smtpUser', 'smtpPass', ...templateFields]) {
+    const el = document.querySelector(`[data-error="${name}"]`);
+    if (!el) continue;
+    const msg = errors[name] || '';
+    el.textContent = msg;
+    $(name)?.classList.toggle('invalid', Boolean(msg));
+  }
+}
+
+const readTemplate = () => Object.fromEntries(templateFields.map((f) => [f, $(f).value]));
+
+async function copyText(text, button) {
+  try {
+    await navigator.clipboard.writeText(text);
+    const original = button.textContent;
+    button.textContent = 'Copied ✓';
+    button.classList.add('done');
+    setTimeout(() => {
+      button.textContent = original;
+      button.classList.remove('done');
+    }, 1500);
+  } catch {
+    window.prompt('Copy this:', text);
+  }
+}
+
+async function withBusy(button, task) {
+  const label = button.textContent;
+  button.disabled = true;
+  button.textContent = 'Working…';
+  try {
+    return await task();
+  } finally {
+    button.disabled = false;
+    button.textContent = label;
+  }
+}
+
+// ---------- preview ----------
+let previewTimer;
+function schedulePreview() {
+  clearTimeout(previewTimer);
+  previewTimer = setTimeout(updatePreview, 200);
+}
+
+async function updatePreview() {
+  const template = readTemplate();
+  const res = await api('/api/preview', { template });
+  if (!res.ok) {
+    showErrors({ ...res.data.errors });
+    return;
+  }
+  showErrors({});
+  const name = template.appName.trim() || 'MyApp';
+  const from = $('smtpUser').value.trim() || 'you@gmail.com';
+  $('pvFrom').textContent = `${name} <${from}>`;
+  $('pvSubject').textContent = res.data.subject;
+  $('pvBody').srcdoc = `<!doctype html><html><body style="margin:0;background:#fff">${res.data.html}</body></html>`;
+}
+
+// ---------- snippets ----------
+function serviceUrl() {
+  return ($('serviceUrl').value.trim() || 'https://your-otp-server.example.com').replace(/\/+$/, '');
+}
+
+function snippet(lang) {
+  const url = serviceUrl();
+  const smtpUser = $('smtpUser').value.trim() || 'you@gmail.com';
+  const smtpPass = $('smtpPass').value.trim() ? '****' : 'YOUR_APP_PASSWORD';
+  const appName = $('appName').value.trim() || 'MyApp';
+  switch (lang) {
+    case 'python':
+      return `# otp.py: add this to your backend.  (pip install requests)
+import os
+import requests
+
+OTP_URL = "${url}"
+SMTP_USER = os.environ["SMTP_USER"]       # your Gmail address
+SMTP_PASS = os.environ["SMTP_PASS"]       # your Gmail App Password
+
+def send_otp(email, app_name="${appName}"):
+    """Emails a 6-digit code to the user."""
+    return requests.post(OTP_URL + "/otp/send", json={
+        "email": email,
+        "smtp_user": SMTP_USER,
+        "smtp_pass": SMTP_PASS,
+        "app_name": app_name,
+    }, timeout=60).json()
+
+def verify_otp(email, code):
+    """Checks the code the user typed. Returns True or False."""
+    return requests.post(OTP_URL + "/otp/verify", json={
+        "email": email,
+        "smtp_user": SMTP_USER,
+        "code": code,
+    }, timeout=60).json().get("verified") is True
+
+# Usage:
+#   send_otp("user@example.com")
+#   if verify_otp("user@example.com", "123456"):
+#       ...  # sign the user in`;
+    case 'curl':
+      return `# macOS / Linux / Git Bash
+# 1. Send a code (check recipient's inbox)
+curl -X POST ${url}/otp/send \\
+  -H "Content-Type: application/json" \\
+  -d '{"email": "user@example.com", "smtp_user": "${smtpUser}", "smtp_pass": "${smtpPass}", "app_name": "${appName}"}'
+
+# 2. Verify it (replace 123456 with the code)
+curl -X POST ${url}/otp/verify \\
+  -H "Content-Type: application/json" \\
+  -d '{"email": "user@example.com", "smtp_user": "${smtpUser}", "code": "123456"}'`;
+    case 'powershell':
+      return `# Windows PowerShell
+# 1. Send a code (check recipient's inbox)
+Invoke-RestMethod -Method Post -Uri ${url}/otp/send \`
+  -ContentType 'application/json' \`
+  -Body '{"email": "user@example.com", "smtp_user": "${smtpUser}", "smtp_pass": "${smtpPass}", "app_name": "${appName}"}'
+
+# 2. Verify it (replace 123456 with the code)
+Invoke-RestMethod -Method Post -Uri ${url}/otp/verify \`
+  -ContentType 'application/json' \`
+  -Body '{"email": "user@example.com", "smtp_user": "${smtpUser}", "code": "123456"}'`;
+    default:
+      return `// otp.js: add this to your backend. (Node 18+, no packages needed)
+const OTP_URL = '${url}';
+const SMTP_USER = process.env.SMTP_USER;       // your Gmail address
+const SMTP_PASS = process.env.SMTP_PASS;       // your Gmail App Password
+
+async function sendOtp(email, appName = '${appName}') {
+  const res = await fetch(OTP_URL + '/otp/send', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      email,
+      smtp_user: SMTP_USER,
+      smtp_pass: SMTP_PASS,
+      app_name: appName,
+    }),
+    signal: AbortSignal.timeout(60_000),
+  });
+  return res.json();
+}
+
+async function verifyOtp(email, code) {
+  const res = await fetch(OTP_URL + '/otp/verify', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email, smtp_user: SMTP_USER, code }),
+    signal: AbortSignal.timeout(60_000),
+  });
+  const data = await res.json();
+  return data.verified === true;
+}
+
+export { sendOtp, verifyOtp };
+
+// Usage:
+//   await sendOtp('user@example.com');
+//   if (await verifyOtp('user@example.com', '123456')) {
+//     // sign the user in
+//   }`;
+  }
+}
+
+function renderConnect() {
+  $('snippet').textContent = snippet(state.lang);
+}
+
+// ---------- events ----------
+for (const f of templateFields) $(f).addEventListener('input', schedulePreview);
+$('smtpUser').addEventListener('input', () => {
+  schedulePreview();
+  renderConnect();
+});
+$('smtpPass').addEventListener('input', renderConnect);
+$('serviceUrl').addEventListener('input', renderConnect);
+
+$('togglePass').addEventListener('click', () => {
+  const input = $('smtpPass');
+  const show = input.type === 'password';
+  input.type = show ? 'text' : 'password';
+  $('togglePass').textContent = show ? 'Hide' : 'Show';
+});
+
+$('resetTemplate').addEventListener('click', () => {
+  for (const f of templateFields) $(f).value = DEFAULTS[f];
+  updatePreview();
+  renderConnect();
+});
+
+$('testBtn').addEventListener('click', () =>
+  withBusy($('testBtn'), async () => {
+    setStatus('');
+    const smtpUser = $('smtpUser').value.trim();
+    const smtpPass = $('smtpPass').value.trim();
+    if (!smtpUser || !smtpPass) {
+      setStatus('Enter your Gmail address and App Password first.', 'error');
+      return;
+    }
+    const res = await api('/api/test-email', {
+      smtpUser,
+      smtpPass,
+      template: readTemplate(),
+    });
+    if (res.data.errors) {
+      showErrors(res.data.errors);
+      setStatus('Please fix the highlighted fields.', 'error');
+    } else if (!res.ok) {
+      setStatus(res.data.error || 'Sending failed.', 'error');
+    } else {
+      showErrors({});
+      setStatus(`Test email sent to ${res.data.sentTo}. Check your inbox (and the Spam folder).`);
+    }
+  }),
+);
+
+$('copySnippet').addEventListener('click', (e) => copyText(snippet(state.lang), e.currentTarget));
+document.querySelectorAll('[data-copy]').forEach((btn) =>
+  btn.addEventListener('click', () => copyText(btn.dataset.copy, btn)),
+);
+
+document.querySelectorAll('.tab').forEach((tab) =>
+  tab.addEventListener('click', () => {
+    document.querySelectorAll('.tab').forEach((t) => t.classList.toggle('active', t === tab));
+    state.lang = tab.dataset.lang;
+    renderConnect();
+  }),
+);
+
+// ---------- init ----------
+(async () => {
+  // Load default template from server
+  const res = await api('/api/state');
+  if (res.ok && res.data.template) {
+    for (const f of templateFields) $(f).value = res.data.template[f] || DEFAULTS[f];
+  } else {
+    for (const f of templateFields) $(f).value = DEFAULTS[f];
+  }
+  $('serviceUrl').value = 'http://localhost:3000';
+
+  if (res.ok && res.data.templateError) {
+    $('template-warning').textContent = `${res.data.templateError} Showing the default wording.`;
+    $('template-warning').hidden = false;
+  }
+
+  await updatePreview();
+  renderConnect();
+  $('smtpUser').focus();
+})();

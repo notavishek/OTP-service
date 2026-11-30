@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Free OTP Service — Get Started</title>
+    <link rel="stylesheet" href="/styles.css" />
+    <script src="/setup.js" defer></script>
+  </head>
+  <body>
+    <header class="top">
+      <div class="wrap">
+        <h1>Free OTP Service</h1>
+        <p>Add email OTP verification to your app in 2 minutes. Enter your Gmail credentials below, test, and copy the integration code into your backend.</p>
+      </div>
+    </header>
+
+    <main class="wrap">
+      <p id="template-warning" class="banner warn" hidden></p>
+
+      <div class="grid">
+        <!-- Left: settings -->
+        <div class="col">
+          <section class="card">
+            <h2><span class="num">1</span> Your Gmail account</h2>
+            <p class="muted">OTP codes will be sent from this Gmail. Each developer uses their own credentials — nothing is stored on the server.</p>
+
+            <label for="smtpUser">Gmail address</label>
+            <input id="smtpUser" type="email" autocomplete="email" placeholder="you@gmail.com" />
+            <p class="field-error" data-error="smtpUser"></p>
+
+            <label for="smtpPass">App Password</label>
+            <div class="input-row">
+              <input id="smtpPass" type="password" autocomplete="new-password" placeholder="abcd efgh ijkl mnop" />
+              <button type="button" class="ghost" id="togglePass">Show</button>
+            </div>
+            <p class="field-error" data-error="smtpPass"></p>
+
+            <details class="help">
+              <summary>How do I get an App Password?</summary>
+              <ol>
+                <li>Turn on <b>2-Step Verification</b> at
+                  <a href="https://myaccount.google.com/security" target="_blank" rel="noopener">myaccount.google.com/security</a>.</li>
+                <li>Open <a href="https://myaccount.google.com/apppasswords" target="_blank" rel="noopener">myaccount.google.com/apppasswords</a>.</li>
+                <li>Type a name such as <i>OTP Service</i> and click <b>Create</b>.</li>
+                <li>Copy the 16-letter password and paste it above.</li>
+              </ol>
+              <p class="muted small">Your normal Gmail password won't work. Tip: use a separate Gmail account just for sending codes.</p>
+            </details>
+          </section>
+
+          <section class="card">
+            <h2><span class="num">2</span> Email content <span class="muted small">(optional)</span></h2>
+            <p class="muted">Customize what the OTP email looks like. Write <code>{app}</code> to insert your app name. The 6-digit code is always shown in a box between the message and the footer.</p>
+
+            <label for="appName">App name <span class="muted small">(shown as the sender name)</span></label>
+            <input id="appName" type="text" maxlength="50" placeholder="MyApp" />
+            <p class="field-error" data-error="appName"></p>
+
+            <label for="subject">Subject</label>
+            <input id="subject" type="text" maxlength="150" />
+            <p class="field-error" data-error="subject"></p>
+
+            <label for="message">Message <span class="muted small">(above the code)</span></label>
+            <textarea id="message" rows="3" maxlength="1000"></textarea>
+            <p class="field-error" data-error="message"></p>
+
+            <label for="footer">Footer <span class="muted small">(below the code)</span></label>
+            <textarea id="footer" rows="2" maxlength="500"></textarea>
+            <p class="field-error" data-error="footer"></p>
+
+            <button type="button" class="link" id="resetTemplate">Reset to default wording</button>
+          </section>
+
+          <div class="actions">
+            <button type="button" class="secondary" id="testBtn">Send test email</button>
+          </div>
+          <p id="status" class="status" role="status" aria-live="polite" hidden></p>
+        </div>
+
+        <!-- Right: live preview -->
+        <aside class="col preview-col">
+          <section class="card preview">
+            <h2>Preview</h2>
+            <div class="mail-meta">
+              <div><span>From</span> <b id="pvFrom"></b></div>
+              <div><span>Subject</span> <b id="pvSubject"></b></div>
+            </div>
+            <iframe id="pvBody" title="Email preview" sandbox=""></iframe>
+            <p class="muted small">The preview uses a sample code, 482917.</p>
+          </section>
+        </aside>
+      </div>
+
+      <!-- Integration code -->
+      <section class="card wide" id="connect">
+        <h2><span class="num">3</span> Add to your backend</h2>
+        <ol class="steps">
+          <li>
+            Service URL (where this OTP server is running):
+            <input id="serviceUrl" type="url" />
+            <p class="muted small">Ask the server owner for this URL. For local testing use <code>http://localhost:3000</code>.</p>
+          </li>
+          <li>
+            Copy this into your backend:
+            <div class="tabs" role="tablist">
+              <button role="tab" class="tab active" data-lang="node">Node.js</button>
+              <button role="tab" class="tab" data-lang="python">Python</button>
+              <button role="tab" class="tab" data-lang="curl">cURL</button>
+              <button role="tab" class="tab" data-lang="powershell">PowerShell</button>
+            </div>
+            <div class="code-block">
+              <button class="copy" id="copySnippet">Copy</button>
+              <pre><code id="snippet"></code></pre>
+            </div>
+            <p class="muted small">
+              Responses: send → <code>{"success":true}</code>. Verify → <code>{"verified":true}</code>, or <code>{"verified":false,"error":"…"}</code>.
+              Each code works once and expires after 5 minutes.
+            </p>
+          </li>
+        </ol>
+        <div class="banner info">
+          <b>Security note:</b> Your Gmail App Password is sent to this service with every request. Only use a service URL you trust (your own server or one run by someone you trust). The password is never stored on the server — it's used once to send the email and then discarded.
+        </div>
+      </section>
+    </main>
+  </body>
+</html>
