@@ -30,14 +30,14 @@ Pass your Gmail address and App Password in the request. The server sends the 6-
 ## Quick Start
 
 All you need:
-1. The **Service URL** (e.g. `https://your-service.onrender.com`)
+1. The **Service URL**: `https://free-otp-service-zmco.onrender.com`
 2. Your Gmail address + a Google [App Password](https://myaccount.google.com/apppasswords)
 
 That's it — two API calls from your backend:
 
 ```bash
 # 1. Send a verification code
-curl -X POST https://your-server.com/otp/send \
+curl -X POST https://free-otp-service-zmco.onrender.com/otp/send \
   -H "Content-Type: application/json" \
   -d '{
     "email": "user@example.com",
@@ -47,7 +47,7 @@ curl -X POST https://your-server.com/otp/send \
   }'
 
 # 2. Verify the code
-curl -X POST https://your-server.com/otp/verify \
+curl -X POST https://free-otp-service-zmco.onrender.com/otp/verify \
   -H "Content-Type: application/json" \
   -d '{
     "email": "user@example.com",
@@ -112,7 +112,7 @@ Each code works **once** and expires after **5 minutes**.
 ### Node.js
 
 ```js
-const OTP_URL = 'https://your-server.com';
+const OTP_URL = 'https://free-otp-service-zmco.onrender.com';
 const SMTP_USER = process.env.SMTP_USER;
 const SMTP_PASS = process.env.SMTP_PASS;
 
@@ -140,7 +140,7 @@ async function verifyOtp(email, code) {
 ```python
 import os, requests
 
-OTP_URL = "https://your-server.com"
+OTP_URL = "https://free-otp-service-zmco.onrender.com"
 SMTP_USER = os.environ["SMTP_USER"]
 SMTP_PASS = os.environ["SMTP_PASS"]
 

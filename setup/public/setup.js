@@ -98,7 +98,7 @@ async function updatePreview() {
 
 // ---------- snippets ----------
 function serviceUrl() {
-  return ($('serviceUrl').value.trim() || 'https://your-otp-server.example.com').replace(/\/+$/, '');
+  return ($('serviceUrl').value.trim() || 'https://free-otp-service-zmco.onrender.com').replace(/\/+$/, '');
 }
 
 function snippet(lang) {
@@ -275,7 +275,7 @@ document.querySelectorAll('.tab').forEach((tab) =>
   } else {
     for (const f of templateFields) $(f).value = DEFAULTS[f];
   }
-  $('serviceUrl').value = 'http://localhost:3000';
+  $('serviceUrl').value = 'https://free-otp-service-zmco.onrender.com';
 
   if (res.ok && res.data.templateError) {
     $('template-warning').textContent = `${res.data.templateError} Showing the default wording.`;
