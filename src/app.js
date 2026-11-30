@@ -5,6 +5,7 @@ import express from 'express';
 import nodemailer from 'nodemailer';
 import rateLimit from 'express-rate-limit';
 import { APP_NAME_RE, DEFAULT_TEMPLATE, renderEmail, validateTemplate } from './email-template.js';
+import { createMemoryStore } from './store.js';
 
 export const OTP_TTL_MS = 5 * 60 * 1000; // 5 minutes
 export const MAX_ATTEMPTS = 5; // wrong guesses allowed per code
@@ -12,7 +13,6 @@ export const MAX_ATTEMPTS = 5; // wrong guesses allowed per code
 // this, requesting fresh codes would allow ~2,400 guesses a day.
 export const DEFAULT_LOCKOUT = { windowMs: 24 * 60 * 60 * 1000, maxFailures: 15 };
 const LOCKOUT_ERROR = 'Too many failed attempts for this email. Try again later.';
-const SWEEP_INTERVAL_MS = 10 * 60 * 1000;
 const SAMPLE_CODE = '482917';
 const PUBLIC_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'public');
 
@@ -84,64 +84,42 @@ function parseSendTarget(body, baseTemplate) {
  * Builds the Express app. This is a shared, stateless OTP service:
  * - Serves the developer setup/code-generator UI at `/`
  * - Accepts callers' own Gmail credentials (and optional email wording) per request
+ * - Supports both local in-memory storage and Upstash Redis for serverless hosts (Vercel)
  *
  * @param {object} [options]
  * @param {typeof DEFAULT_TEMPLATE} [options.template] Default email wording.
  * @param {() => number} [options.now] Clock, defaults to Date.now.
+ * @param {ReturnType<typeof createMemoryStore>} [options.store] Persistence backend.
+ * @param {string | Buffer} [options.otpSecret] Stable HMAC key (required across serverless instances).
  * @param {{ windowMs: number, limit: number }} [options.sendLimit]
  * @param {{ windowMs: number, maxFailures: number }} [options.lockout]
  * @param {(opts: object) => object} [options.createTransport] For testing.
- * @param {number | boolean} [options.trustProxy] Reverse proxy hops (default 1 for Render).
+ * @param {number | boolean} [options.trustProxy] Reverse proxy hops (default 1).
  */
 export function createApp({
   template = DEFAULT_TEMPLATE,
   now = Date.now,
+  store = createMemoryStore({ now }),
+  otpSecret,
   sendLimit = { windowMs: 15 * 60 * 1000, limit: 5 },
   lockout = DEFAULT_LOCKOUT,
   createTransport = nodemailer.createTransport,
   trustProxy = 1,
 } = {}) {
-  // Per-process secret: stored hashes are useless without it, so a 6-digit
-  // code can't be recovered from a memory dump by brute-forcing SHA-256.
-  const otpSecret = crypto.randomBytes(32);
+  // Derive a fixed 32-byte HMAC key. On serverless hosts (Vercel), pass a stable
+  // OTP_SECRET env var so /otp/send and /otp/verify share the same key across instances.
+  const hmacKey = otpSecret
+    ? crypto.createHash('sha256').update(otpSecret).digest()
+    : crypto.randomBytes(32);
+
   const hashOtp = (key, code) =>
-    crypto.createHmac('sha256', otpSecret).update(`${key}:${code}`).digest();
-
-  /** @type {Map<string, { hash: Buffer, expiresAt: number, attempts: number }>} */
-  const otpStore = new Map();
-  /** @type {Map<string, { count: number, resetAt: number }>} */
-  const failures = new Map();
-
-  setInterval(() => {
-    const t = now();
-    for (const [key, record] of otpStore) {
-      if (t > record.expiresAt) otpStore.delete(key);
-    }
-    for (const [key, record] of failures) {
-      if (t >= record.resetAt) failures.delete(key);
-    }
-  }, SWEEP_INTERVAL_MS).unref();
+    crypto.createHmac('sha256', hmacKey).update(`${key}:${code}`).digest();
 
   /** Returns the time the lockout ends, or 0 if the key isn't locked. */
-  const lockedUntil = (key) => {
-    const record = failures.get(key);
+  const lockedUntil = async (key) => {
+    const record = await store.getFailure(key);
     if (!record) return 0;
-    if (now() >= record.resetAt) {
-      failures.delete(key);
-      return 0;
-    }
     return record.count >= lockout.maxFailures ? record.resetAt : 0;
-  };
-
-  /** Counts a wrong guess; returns true if this guess triggered the lockout. */
-  const recordFailure = (key) => {
-    let record = failures.get(key);
-    if (!record || now() >= record.resetAt) {
-      record = { count: 0, resetAt: now() + lockout.windowMs };
-      failures.set(key, record);
-    }
-    record.count += 1;
-    return record.count >= lockout.maxFailures;
   };
 
   const sendLocked = (res, until, body) => {
@@ -196,17 +174,17 @@ export function createApp({
     next();
   };
 
-  // Callers are backend servers, so many end users share one IP. Limit per
-  // recipient instead: this stops inbox flooding and attempt-reset abuse.
-  const sendLimiter = rateLimit({
-    windowMs: sendLimit.windowMs,
-    limit: sendLimit.limit,
-    keyGenerator: (req) => req.target.key,
-    standardHeaders: 'draft-8',
-    legacyHeaders: false,
-    message: { error: 'Too many OTP requests for this email. Try again later.' },
-    validate: { xForwardedForHeader: false, trustProxy: false, ip: false },
-  });
+  // Per-recipient send rate limit backed by the shared store (works across serverless instances).
+  const sendLimiter = async (req, res, next) => {
+    const result = await store.checkSendLimit(req.target.key, sendLimit);
+    if (!result.allowed) {
+      if (result.retryAfterSec) res.set('Retry-After', String(result.retryAfterSec));
+      return res.status(429).json({
+        error: 'Too many OTP requests for this email. Try again later.',
+      });
+    }
+    next();
+  };
 
   // Global rate limiter per IP — protects against brute-force credential scanning.
   const globalLimiter = rateLimit({
@@ -234,8 +212,8 @@ export function createApp({
   });
 
   // ---------- OTP API endpoints ----------
-  const rejectIfLocked = (req, res, next) => {
-    const until = lockedUntil(req.target.key);
+  const rejectIfLocked = async (req, res, next) => {
+    const until = await lockedUntil(req.target.key);
     if (!until) return next();
     const body =
       req.path === '/otp/verify'
@@ -252,9 +230,9 @@ export function createApp({
     const transporter = createTransport({
       host: 'smtp.gmail.com',
       port: 587,
-      secure: false, // STARTTLS on port 587 (recommended on cloud hosts like Koyeb)
+      secure: false, // STARTTLS on port 587
       requireTLS: true,
-      family: 4, // avoid IPv6 timeouts in container environments
+      family: 4, // avoid IPv6 timeouts in container/serverless environments
       connectionTimeout: 10_000,
       greetingTimeout: 10_000,
       socketTimeout: 15_000,
@@ -268,11 +246,15 @@ export function createApp({
         ...emailContent,
       });
 
-      otpStore.set(key, {
-        hash: hashOtp(key, otp),
-        expiresAt: now() + OTP_TTL_MS,
-        attempts: 0,
-      });
+      await store.setOtp(
+        key,
+        {
+          hashHex: hashOtp(key, otp).toString('hex'),
+          expiresAt: now() + OTP_TTL_MS,
+          attempts: 0,
+        },
+        OTP_TTL_MS,
+      );
 
       res.json({ success: true, message: 'OTP sent' });
     } catch (err) {
@@ -289,7 +271,7 @@ export function createApp({
     }
   });
 
-  app.post('/otp/verify', (req, res) => {
+  app.post('/otp/verify', async (req, res) => {
     const email = typeof req.body?.email === 'string' ? req.body.email.trim() : '';
     const smtpUser = typeof req.body?.smtp_user === 'string' ? req.body.smtp_user.trim() : '';
     const rawCode = req.body?.code;
@@ -308,32 +290,37 @@ export function createApp({
 
     const key = `${smtpUser.toLowerCase()}:${email.toLowerCase()}`;
 
-    const until = lockedUntil(key);
-    if (until) {
-      return sendLocked(res, until, { verified: false, error: LOCKOUT_ERROR });
+    const failure = await store.getFailure(key);
+    if (failure && failure.count >= lockout.maxFailures) {
+      return sendLocked(res, failure.resetAt, { verified: false, error: LOCKOUT_ERROR });
     }
 
-    const record = otpStore.get(key);
+    const record = await store.getOtp(key);
     if (!record) {
       return res.status(400).json({ verified: false, error: 'No OTP found' });
     }
     if (now() > record.expiresAt) {
-      otpStore.delete(key);
+      await store.deleteOtp(key);
       return res.status(400).json({ verified: false, error: 'OTP expired' });
     }
 
-    if (!crypto.timingSafeEqual(hashOtp(key, code), record.hash)) {
+    const expectedHash = Buffer.from(record.hashHex, 'hex');
+    const actualHash = hashOtp(key, code);
+    if (expectedHash.length !== actualHash.length || !crypto.timingSafeEqual(actualHash, expectedHash)) {
       record.attempts += 1;
-      if (recordFailure(key)) {
-        otpStore.delete(key);
-        return sendLocked(res, lockedUntil(key), { verified: false, error: LOCKOUT_ERROR });
+      const updatedFailure = await store.recordFailure(key, lockout.windowMs);
+      if (updatedFailure.count >= lockout.maxFailures) {
+        await store.deleteOtp(key);
+        return sendLocked(res, updatedFailure.resetAt, { verified: false, error: LOCKOUT_ERROR });
       }
       if (record.attempts >= MAX_ATTEMPTS) {
-        otpStore.delete(key);
+        await store.deleteOtp(key);
         return res
           .status(429)
           .json({ verified: false, error: 'Too many failed attempts. Request a new code.' });
       }
+      const remainingMs = Math.max(1, record.expiresAt - now());
+      await store.setOtp(key, record, remainingMs);
       return res.status(400).json({
         verified: false,
         error: 'Invalid OTP',
@@ -341,8 +328,8 @@ export function createApp({
       });
     }
 
-    otpStore.delete(key); // single use
-    failures.delete(key);
+    await store.deleteOtp(key); // single use
+    if (failure) await store.clearFailure(key);
     res.json({ verified: true });
   });
 

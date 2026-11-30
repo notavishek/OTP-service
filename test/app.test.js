@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { createApp, MAX_ATTEMPTS, OTP_TTL_MS } from '../src/app.js';
+import { createMemoryStore } from '../src/store.js';
 
 // Fake SMTP credentials for testing
 const SMTP_USER = 'sender@gmail.com';
@@ -384,4 +385,37 @@ test('hosted UI /api/state and /api/preview work and enforce JSON posts', async 
     body: 'x',
   });
   assert.equal(nonJson.status, 415);
+});
+
+test('two separate serverless instances share OTPs and attempt counts via shared store + otpSecret', async (t) => {
+  const sharedStore = createMemoryStore();
+  const sharedSecret = 'serverless-shared-secret-key-1234567890';
+
+  const instanceA = await startServer(t, { store: sharedStore, otpSecret: sharedSecret });
+  const instanceB = await startServer(t, { store: sharedStore, otpSecret: sharedSecret });
+
+  // Send via Instance A
+  assert.equal((await instanceA.call('/otp/send', instanceA.sendBody('u@example.com'))).status, 200);
+  const code = instanceA.lastCode();
+  const wrong = code === '100000' ? '100001' : '100000';
+
+  // Wrong attempt on Instance B persists attempt count to shared store
+  const bad = await instanceB.call('/otp/verify', instanceB.verifyBody('u@example.com', wrong));
+  assert.equal(bad.status, 400);
+  assert.equal(bad.body.attempts_left, MAX_ATTEMPTS - 1);
+
+  // Second wrong attempt back on Instance A sees the updated attempt count
+  const bad2 = await instanceA.call('/otp/verify', instanceA.verifyBody('u@example.com', wrong));
+  assert.equal(bad2.status, 400);
+  assert.equal(bad2.body.attempts_left, MAX_ATTEMPTS - 2);
+
+  // Correct code on Instance B succeeds and consumes the code
+  const ok = await instanceB.call('/otp/verify', instanceB.verifyBody('u@example.com', code));
+  assert.equal(ok.status, 200);
+  assert.deepEqual(ok.body, { verified: true });
+
+  // Reusing on Instance A fails
+  const reuse = await instanceA.call('/otp/verify', instanceA.verifyBody('u@example.com', code));
+  assert.equal(reuse.status, 400);
+  assert.equal(reuse.body.error, 'No OTP found');
 });
