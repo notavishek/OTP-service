@@ -1,6 +1,6 @@
 # ✉️ Free OTP Service
 
-A free, open-source **Email OTP verification API**. Deploy once, and any developer can add email verification to their app with just two API calls — no setup, no API keys, no server management.
+A free, open-source **Email OTP verification API**. Add email verification to your backend with just two API calls — no API keys, no database, no server setup.
 
 Each developer uses their own Gmail credentials per request. The server stores nothing.
 
@@ -23,32 +23,17 @@ Your Backend                    Free OTP Service                 Gmail SMTP
      │◄── { verified: true } ─────────┤                              │
 ```
 
-**You** deploy the server once. **Developers** call your API with their own Gmail + App Password. That's it.
+Pass your Gmail address and App Password in the request. The server sends the 6-digit code, keeps a short-lived hash in memory, and verifies it when your user submits it.
 
 ---
 
 ## Quick Start
 
-### For the server owner (you)
+All you need:
+1. The **Service URL** (e.g. `https://your-service.onrender.com`)
+2. Your Gmail address + a Google [App Password](https://myaccount.google.com/apppasswords)
 
-```bash
-git clone https://github.com/notavishek/OTP-service.git
-cd OTP-service
-npm install
-npm start
-```
-
-The server starts on port `3000`. No environment variables needed.
-
-> **Windows PowerShell:** If `npm` gives a "running scripts is disabled" error, use `npm.cmd` instead.
-
-### For developers (your users)
-
-Developers need:
-1. The server URL (e.g. `https://free-otp-service.onrender.com`)
-2. Their own Gmail address + [App Password](https://myaccount.google.com/apppasswords)
-
-That's it — two API calls:
+That's it — two API calls from your backend:
 
 ```bash
 # 1. Send a verification code
