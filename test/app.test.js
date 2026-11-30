@@ -360,8 +360,8 @@ test('serves the hosted developer UI at / with security headers', async (t) => {
   assert.equal((await fetch(base + '/setup.js')).status, 200);
 });
 
-test('hosted UI /api/state and /api/preview work', async (t) => {
-  const { call } = await startServer(t);
+test('hosted UI /api/state and /api/preview work and enforce JSON posts', async (t) => {
+  const { base, call } = await startServer(t);
   const state = await call('/api/state');
   assert.equal(state.status, 200);
   assert.equal(state.body.template.appName, 'MyApp');
@@ -377,54 +377,11 @@ test('hosted UI /api/state and /api/preview work', async (t) => {
   const badPv = await call('/api/preview', { template: { appName: '' } });
   assert.equal(badPv.status, 400);
   assert.ok(badPv.body.errors.appName);
-});
 
-test('hosted UI /api/test-email validates, sends to owner, maps auth error and rate limits', async (t) => {
-  const { base, call, sent, transports } = await startServer(t, {
-    testEmailLimit: { windowMs: 60_000, limit: 2 },
-  });
-  const form = {
-    smtpUser: 'owner@gmail.com',
-    smtpPass: 'abcd efgh ijkl mnop',
-    template: { appName: 'Acme', subject: 'Code for {app}', message: 'Hi', footer: 'Bye' },
-  };
-
-  // Non-JSON POST is rejected.
-  const nonJson = await fetch(base + '/api/test-email', {
+  const nonJson = await fetch(base + '/api/preview', {
     method: 'POST',
     headers: { 'content-type': 'text/plain' },
     body: 'x',
   });
   assert.equal(nonJson.status, 415);
-
-  // Bad form values rejected with 400.
-  const badForm = await call('/api/test-email', { ...form, smtpPass: 'NotAnAppPass123!' });
-  assert.equal(badForm.status, 400);
-  assert.match(badForm.body.errors.smtpPass, /16 letters/);
-
-  // Valid test email sends to owner@gmail.com with spaces stripped from password.
-  const ok1 = await call('/api/test-email', form);
-  assert.equal(ok1.status, 200);
-  assert.equal(ok1.body.sentTo, 'owner@gmail.com');
-  assert.equal(sent[0].to, 'owner@gmail.com');
-  assert.equal(sent[0].subject, 'Code for Acme');
-  assert.equal(transports[0].auth.pass, 'abcdefghijklmnop');
-
-  // Second request allowed, third is rate-limited.
-  assert.equal((await call('/api/test-email', form)).status, 200);
-  const limited = await call('/api/test-email', form);
-  assert.equal(limited.status, 429);
-});
-
-test('hosted UI /api/test-email returns 401 when Gmail rejects credentials', async (t) => {
-  const { call } = await startServer(t, {
-    failSend: 'Invalid login: 535-5.7.8 Username and Password not accepted',
-  });
-  const res = await call('/api/test-email', {
-    smtpUser: 'owner@gmail.com',
-    smtpPass: 'abcdefghijklmnop',
-    template: { appName: 'Acme', subject: 'Code', message: 'Hi', footer: 'Bye' },
-  });
-  assert.equal(res.status, 401);
-  assert.match(res.body.error, /App Password/);
 });

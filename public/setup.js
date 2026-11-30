@@ -1,5 +1,5 @@
-// Hosted UI logic. Runs in the browser; credentials are never stored on the server.
-// Talks to /api/state, /api/preview and /api/test-email on the same origin.
+// Hosted UI logic. Runs in the browser; credentials never leave this page.
+// Talks only to /api/state and /api/preview on the same origin.
 
 const $ = (id) => document.getElementById(id);
 const templateFields = ['appName', 'subject', 'message', 'footer'];
@@ -32,15 +32,8 @@ async function api(path, body) {
   }
 }
 
-function setStatus(text, kind = 'ok') {
-  const el = $('status');
-  el.textContent = text;
-  el.className = kind === 'error' ? 'status error' : 'status';
-  el.hidden = !text;
-}
-
 function showErrors(errors = {}) {
-  for (const name of ['smtpUser', 'smtpPass', ...templateFields]) {
+  for (const name of templateFields) {
     const el = document.querySelector(`[data-error="${name}"]`);
     if (!el) continue;
     const msg = errors[name] || '';
@@ -63,18 +56,6 @@ async function copyText(text, button) {
     }, 1500);
   } catch {
     window.prompt('Copy this:', text);
-  }
-}
-
-async function withBusy(button, task) {
-  const label = button.textContent;
-  button.disabled = true;
-  button.textContent = 'Working…';
-  try {
-    return await task();
-  } finally {
-    button.disabled = false;
-    button.textContent = label;
   }
 }
 
@@ -306,32 +287,6 @@ $('resetTemplate').addEventListener('click', () => {
   updatePreview();
   renderConnect();
 });
-
-$('testBtn').addEventListener('click', () =>
-  withBusy($('testBtn'), async () => {
-    setStatus('');
-    const smtpUser = $('smtpUser').value.trim();
-    const smtpPass = $('smtpPass').value.trim();
-    if (!smtpUser || !smtpPass) {
-      setStatus('Enter your Gmail address and App Password first.', 'error');
-      return;
-    }
-    const res = await api('/api/test-email', {
-      smtpUser,
-      smtpPass,
-      template: readTemplate(),
-    });
-    if (res.data.errors) {
-      showErrors(res.data.errors);
-      setStatus('Please fix the highlighted fields.', 'error');
-    } else if (!res.ok) {
-      setStatus(res.data.error || 'Sending failed.', 'error');
-    } else {
-      showErrors({});
-      setStatus(`Test email sent to ${res.data.sentTo}. Check your inbox (and the Spam folder).`);
-    }
-  }),
-);
 
 $('copySnippet').addEventListener('click', (e) => copyText(snippet(state.lang), e.currentTarget));
 

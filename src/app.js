@@ -25,17 +25,6 @@ const APP_PASSWORD_RE = /^[a-zA-Z]{16}$/;
 const isSmtpAuthError = (err) =>
   /535|Username and Password not accepted|BadCredentials/i.test(err?.message ?? '');
 
-function friendlySmtpError(err) {
-  const msg = err?.message ?? '';
-  if (isSmtpAuthError(err)) {
-    return 'Gmail rejected the login. Check your Gmail address and make sure you used a 16-letter App Password, not your normal Gmail password.';
-  }
-  if (/ENOTFOUND|EAI_AGAIN|ECONNREFUSED|ETIMEDOUT|ECONNRESET/i.test(msg)) {
-    return "Couldn't reach Gmail. Check your internet connection and try again.";
-  }
-  return `Sending failed: ${msg}`;
-}
-
 function parseSendTarget(body, baseTemplate) {
   const email = typeof body.email === 'string' ? body.email.trim() : '';
   const smtpUser = typeof body.smtp_user === 'string' ? body.smtp_user.trim() : '';
@@ -91,27 +80,6 @@ function parseSendTarget(body, baseTemplate) {
   };
 }
 
-function parseTestEmailBody(body) {
-  const smtpUser = typeof body?.smtpUser === 'string' ? body.smtpUser.trim() : '';
-  const smtpPass = typeof body?.smtpPass === 'string' ? body.smtpPass.replace(/\s+/g, '') : '';
-
-  const errors = {};
-  if (!smtpUser || smtpUser.length > 254 || !EMAIL_RE.test(smtpUser)) {
-    errors.smtpUser = 'Enter your full Gmail address.';
-  }
-  if (!smtpPass) {
-    errors.smtpPass = 'Enter your Gmail App Password.';
-  } else if (!APP_PASSWORD_RE.test(smtpPass)) {
-    errors.smtpPass =
-      "An App Password is exactly 16 letters (spaces are fine). Your normal Gmail password won't work.";
-  }
-  const result = validateTemplate(body?.template ?? {});
-  if (result.errors) Object.assign(errors, result.errors);
-  return Object.keys(errors).length
-    ? { errors }
-    : { smtpUser, smtpPass, template: result.template };
-}
-
 /**
  * Builds the Express app. This is a shared, stateless OTP service:
  * - Serves the developer setup/code-generator UI at `/`
@@ -121,7 +89,6 @@ function parseTestEmailBody(body) {
  * @param {typeof DEFAULT_TEMPLATE} [options.template] Default email wording.
  * @param {() => number} [options.now] Clock, defaults to Date.now.
  * @param {{ windowMs: number, limit: number }} [options.sendLimit]
- * @param {{ windowMs: number, limit: number }} [options.testEmailLimit]
  * @param {{ windowMs: number, maxFailures: number }} [options.lockout]
  * @param {(opts: object) => object} [options.createTransport] For testing.
  * @param {number | boolean} [options.trustProxy] Reverse proxy hops (default 1 for Render).
@@ -130,7 +97,6 @@ export function createApp({
   template = DEFAULT_TEMPLATE,
   now = Date.now,
   sendLimit = { windowMs: 15 * 60 * 1000, limit: 5 },
-  testEmailLimit = { windowMs: 15 * 60 * 1000, limit: 5 },
   lockout = DEFAULT_LOCKOUT,
   createTransport = nodemailer.createTransport,
   trustProxy = 1,
@@ -230,13 +196,6 @@ export function createApp({
     next();
   };
 
-  const validateTestEmail = (req, res, next) => {
-    const parsed = parseTestEmailBody(req.body ?? {});
-    if (parsed.errors) return res.status(400).json({ errors: parsed.errors });
-    req.testForm = parsed;
-    next();
-  };
-
   // Callers are backend servers, so many end users share one IP. Limit per
   // recipient instead: this stops inbox flooding and attempt-reset abuse.
   const sendLimiter = rateLimit({
@@ -246,17 +205,6 @@ export function createApp({
     standardHeaders: 'draft-8',
     legacyHeaders: false,
     message: { error: 'Too many OTP requests for this email. Try again later.' },
-    validate: { xForwardedForHeader: false, trustProxy: false, ip: false },
-  });
-
-  // Limit test emails per sender Gmail so the hosted UI can't be spammed.
-  const testEmailLimiter = rateLimit({
-    windowMs: testEmailLimit.windowMs,
-    limit: testEmailLimit.limit,
-    keyGenerator: (req) => req.testForm.smtpUser.toLowerCase(),
-    standardHeaders: 'draft-8',
-    legacyHeaders: false,
-    message: { error: 'Too many test emails for this Gmail address. Try again later.' },
     validate: { xForwardedForHeader: false, trustProxy: false, ip: false },
   });
 
@@ -283,28 +231,6 @@ export function createApp({
     const result = validateTemplate(req.body?.template ?? {});
     if (result.errors) return res.status(400).json({ errors: result.errors });
     res.json(renderEmail(result.template, { code: SAMPLE_CODE }));
-  });
-
-  // Sends a sample email ONLY to the caller's own Gmail address (never a 3rd party).
-  app.post('/api/test-email', globalLimiter, validateTestEmail, testEmailLimiter, async (req, res) => {
-    const { smtpUser, smtpPass, template: customTemplate } = req.testForm;
-    const transporter = createTransport({
-      service: 'gmail',
-      auth: { user: smtpUser, pass: smtpPass },
-    });
-    try {
-      await transporter.sendMail({
-        from: { name: customTemplate.appName, address: smtpUser },
-        to: smtpUser,
-        ...renderEmail(customTemplate, { code: SAMPLE_CODE }),
-      });
-      res.json({ ok: true, sentTo: smtpUser });
-    } catch (err) {
-      const status = isSmtpAuthError(err) ? 401 : 502;
-      res.status(status).json({ error: friendlySmtpError(err) });
-    } finally {
-      transporter.close?.();
-    }
   });
 
   // ---------- OTP API endpoints ----------

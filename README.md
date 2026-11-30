@@ -1,55 +1,111 @@
 # ✉️ Free OTP Service
 
-A free, open-source **Email OTP verification API**. Add email verification to your backend with just two API calls — no API keys, no database, no server setup.
-
-Each developer uses their own Gmail credentials per request. The server stores nothing.
+A free, open-source **Email OTP (One-Time Password) verification API** with a hosted code-generator UI. Add email verification to any backend with two HTTP calls — no API keys, no database, and no server setup.
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Node.js](https://img.shields.io/badge/Node.js-20.12+-green.svg)](https://nodejs.org)
+[![Live Service](https://img.shields.io/badge/Live%20Service-Render-46E3B7.svg)](https://free-otp-service-zmco.onrender.com)
+
+- **[Part 1 — How to Use It in Your Project (For Developers)](#part-1--how-to-use-it-in-your-project)**
+- **[Part 2 — About This Project (What Was Built)](#part-2--about-this-project)**
 
 ---
 
-## How it works
+# Part 1 — How to Use It in Your Project
 
-```
-Your Backend                    Free OTP Service                 Gmail SMTP
-     │                                │                              │
-     ├── POST /otp/send ─────────────►│── sends email ──────────────►│──► User's inbox
-     │   (email, smtp credentials)    │                              │
-     │                                │   stores hashed OTP          │
-     │                                │                              │
-     ├── POST /otp/verify ───────────►│                              │
-     │   (email, code)                │                              │
-     │◄── { verified: true } ─────────┤                              │
-```
+Everything you need to add email OTP login or verification to your own backend.
 
-Pass your Gmail address and App Password in the request. The server sends the 6-digit code, keeps a short-lived hash in memory, and verifies it when your user submits it.
+### Step 1 — Get a Gmail App Password
 
----
+You send codes through your own Gmail account (a separate Gmail account just for your app is recommended):
 
-## Quick Start
+1. Turn on **2-Step Verification** at [myaccount.google.com/security](https://myaccount.google.com/security).
+2. Create an App Password at [myaccount.google.com/apppasswords](https://myaccount.google.com/apppasswords).
+3. Copy the **16-letter App Password** (your normal Gmail password will not work).
 
-### Easiest way: use the interactive Setup UI
+### Step 2 — Generate Your `.env` and Code (Recommended)
 
 Open **[https://free-otp-service-zmco.onrender.com](https://free-otp-service-zmco.onrender.com)** in your browser:
 
-1. Enter your **Gmail address** and [App Password](https://myaccount.google.com/apppasswords)
-2. Customize your **App name**, **Subject**, **Message**, and **Footer** with live preview
-3. Click **Send test email** to verify your Gmail works
-4. Copy the generated **`.env`** values and **backend code** (Node.js, Python, cURL, or PowerShell)
+1. Enter your **Gmail address** and **App Password**.
+2. *(Optional)* Customize your **App name**, **Subject**, **Message**, and **Footer** — the email preview and code snippets update live as you type.
+3. Copy the generated **`.env`** block and **backend code** (Node.js, Python, cURL, or PowerShell) straight into your project.
 
-Nothing is stored on the server — your credentials stay in your browser and your own backend's `.env`.
+> Everything you type on the web UI stays strictly in your browser — nothing is stored on the server.
 
-### Or call the API directly
+### Step 3 — Add Credentials to Your Backend `.env`
 
-All you need:
-1. The **Service URL**: `https://free-otp-service-zmco.onrender.com`
-2. Your Gmail address + a Google [App Password](https://myaccount.google.com/apppasswords)
+```env
+OTP_URL=https://free-otp-service-zmco.onrender.com
+SMTP_USER=your-gmail@gmail.com
+SMTP_PASS=your16letterapppassword
+```
 
-That's it — two API calls from your backend:
+### Step 4 — Call the API From Your Backend
+
+#### Node.js (Node 18+, no packages needed)
+
+```js
+const OTP_URL = process.env.OTP_URL || 'https://free-otp-service-zmco.onrender.com';
+const SMTP_USER = process.env.SMTP_USER;
+const SMTP_PASS = process.env.SMTP_PASS;
+
+export async function sendOtp(email, appName = 'My App') {
+  const res = await fetch(`${OTP_URL}/otp/send`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      email,
+      smtp_user: SMTP_USER,
+      smtp_pass: SMTP_PASS,
+      app_name: appName,
+    }),
+    signal: AbortSignal.timeout(60_000),
+  });
+  return res.json();
+}
+
+export async function verifyOtp(email, code) {
+  const res = await fetch(`${OTP_URL}/otp/verify`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email, smtp_user: SMTP_USER, code }),
+    signal: AbortSignal.timeout(60_000),
+  });
+  return (await res.json()).verified === true;
+}
+```
+
+#### Python (`pip install requests`)
+
+```python
+import os
+import requests
+
+OTP_URL = os.environ.get("OTP_URL", "https://free-otp-service-zmco.onrender.com")
+SMTP_USER = os.environ["SMTP_USER"]
+SMTP_PASS = os.environ["SMTP_PASS"]
+
+def send_otp(email, app_name="My App"):
+    return requests.post(f"{OTP_URL}/otp/send", json={
+        "email": email,
+        "smtp_user": SMTP_USER,
+        "smtp_pass": SMTP_PASS,
+        "app_name": app_name,
+    }, timeout=60).json()
+
+def verify_otp(email, code):
+    return requests.post(f"{OTP_URL}/otp/verify", json={
+        "email": email,
+        "smtp_user": SMTP_USER,
+        "code": code,
+    }, timeout=60).json().get("verified") is True
+```
+
+#### cURL
 
 ```bash
-# 1. Send a verification code
+# 1. Send a 6-digit code
 curl -X POST https://free-otp-service-zmco.onrender.com/otp/send \
   -H "Content-Type: application/json" \
   -d '{
@@ -69,170 +125,142 @@ curl -X POST https://free-otp-service-zmco.onrender.com/otp/verify \
   }'
 ```
 
----
+### API Reference
 
-## API Reference
+Base URL: `https://free-otp-service-zmco.onrender.com`
 
-### `GET /health`
+#### `POST /otp/send`
 
-Health check. Returns `200 { "status": "ok" }`.
-
-### `POST /otp/send`
-
-Sends a 6-digit verification code to the recipient's email.
+Generates and emails a 6-digit OTP code.
 
 | Field | Type | Required | Description |
 |-------|------|----------|-------------|
 | `email` | string | ✅ | Recipient's email address |
-| `smtp_user` | string | ✅ | Developer's Gmail address |
-| `smtp_pass` | string | ✅ | Developer's Gmail App Password (16 letters) |
-| `app_name` | string | ❌ | Shown as sender name and replaces `{app}` (default: `"OTP Service"`) |
+| `smtp_user` | string | ✅ | Your Gmail address |
+| `smtp_pass` | string | ✅ | Your 16-letter Gmail App Password (spaces allowed) |
+| `app_name` | string | ❌ | Sender display name and `{app}` placeholder value (default: `"OTP Service"`) |
 | `subject` | string | ❌ | Custom email subject (up to 150 chars, supports `{app}`) |
-| `message` | string | ❌ | Custom text above the 6-digit code (up to 1000 chars, supports `{app}`) |
-| `footer` | string | ❌ | Custom text below the 6-digit code (up to 500 chars, supports `{app}`) |
+| `message` | string | ❌ | Custom text shown above the code (up to 1000 chars, supports `{app}`) |
+| `footer` | string | ❌ | Custom text shown below the code (up to 500 chars, supports `{app}`) |
 
-**Responses:**
+**Responses:** `200 { "success": true, "message": "OTP sent" }` · `400` invalid input · `401` Gmail rejected credentials · `429` rate-limited or locked · `500` email delivery failed.
 
-| Status | Body |
-|--------|------|
-| `200` | `{ "success": true, "message": "OTP sent" }` |
-| `400` | Invalid input |
-| `401` | Gmail credentials rejected |
-| `429` | Rate limited |
-| `500` | Email delivery failed |
+#### `POST /otp/verify`
 
-### `POST /otp/verify`
-
-Verifies the code the user entered.
+Checks the 6-digit code entered by the user. Each code works **once** and expires after **5 minutes**.
 
 | Field | Type | Required | Description |
 |-------|------|----------|-------------|
-| `email` | string | ✅ | Same email the code was sent to |
-| `smtp_user` | string | ✅ | Same Gmail address used to send |
+| `email` | string | ✅ | Same recipient email used in `/otp/send` |
+| `smtp_user` | string | ✅ | Same Gmail address used in `/otp/send` |
 | `code` | string | ✅ | The 6-digit code |
 
-**Responses:**
+**Responses:** `200 { "verified": true }` · `400 { "verified": false, "error": "Invalid OTP", "attempts_left": 3 }` (or `"OTP expired"` / `"No OTP found"`) · `429` too many failed attempts.
 
-| Status | Body |
-|--------|------|
-| `200` | `{ "verified": true }` |
-| `400` | `{ "verified": false, "error": "Invalid OTP", "attempts_left": 3 }` |
-| `429` | Too many failed attempts |
+#### `GET /health`
 
-Each code works **once** and expires after **5 minutes**.
+Health check endpoint. Returns `200 { "status": "ok" }`.
+
+### Important Rules & Limits for Users
+
+- **Call from your backend only** — never expose `SMTP_USER` or `SMTP_PASS` in frontend/browser JavaScript.
+- **Create a real session after `verified: true`** — issue an `HttpOnly`, `Secure` cookie or signed session token in your backend.
+- **Rate-limit your own login route per visitor IP** — the OTP server sees your backend's IP, not your end users' IPs.
+- **Gmail limit:** ~500 emails/day per Gmail account, sent from your Gmail address.
 
 ---
 
-## Integration Examples
+# Part 2 — About This Project
 
-### Node.js
+An overview of the architecture, features, security design, testing, and deployment implemented in this repository.
 
-```js
-const OTP_URL = 'https://free-otp-service-zmco.onrender.com';
-const SMTP_USER = process.env.SMTP_USER;
-const SMTP_PASS = process.env.SMTP_PASS;
+### How It Works
 
-async function sendOtp(email, appName = 'My App') {
-  const res = await fetch(OTP_URL + '/otp/send', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ email, smtp_user: SMTP_USER, smtp_pass: SMTP_PASS, app_name: appName }),
-  });
-  return res.json();
-}
-
-async function verifyOtp(email, code) {
-  const res = await fetch(OTP_URL + '/otp/verify', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ email, smtp_user: SMTP_USER, code }),
-  });
-  return (await res.json()).verified === true;
-}
+```text
+Developer's Backend               Free OTP Service                    Gmail SMTP
+        │                                 │                               │
+        ├── POST /otp/send ──────────────►│── sends HTML + text email ───►│──► User's inbox
+        │   (email, smtp creds, wording)  │                               │
+        │                                 │   stores HMAC-hashed OTP      │
+        │                                 │   (in-memory, 5 min TTL)      │
+        │                                 │                               │
+        ├── POST /otp/verify ────────────►│                               │
+        │   (email, smtp_user, code)      │                               │
+        │◄── { verified: true } ──────────┤   deletes code (single-use)   │
 ```
 
-### Python
+### Everything Built in This Project
 
-```python
-import os, requests
+1. **Stateless, Multi-Tenant OTP Microservice** ([src/app.js](src/app.js), [server.js](server.js))
+   - One deployed server serves unlimited independent apps without API keys or stored secrets.
+   - Callers pass their own Gmail SMTP credentials per request; Nodemailer transports are created on demand and closed immediately after sending (`transporter.close()`).
+   - OTPs are scoped by `smtp_user + recipient email` so different apps never collide.
 
-OTP_URL = "https://free-otp-service-zmco.onrender.com"
-SMTP_USER = os.environ["SMTP_USER"]
-SMTP_PASS = os.environ["SMTP_PASS"]
+2. **Customizable Email Template Engine** ([src/email-template.js](src/email-template.js), [otp.config.json](otp.config.json))
+   - Default wording is loaded from `otp.config.json` and can be overridden per request via `app_name`, `subject`, `message`, and `footer`.
+   - Replaces `{app}` placeholders, enforces field length limits, strips header newlines from subjects, and HTML-escapes all user-supplied text to prevent HTML/email injection.
+   - Always renders both plain-text and styled HTML versions with the 6-digit code box guaranteed.
 
-def send_otp(email, app_name="My App"):
-    return requests.post(f"{OTP_URL}/otp/send", json={
-        "email": email, "smtp_user": SMTP_USER,
-        "smtp_pass": SMTP_PASS, "app_name": app_name,
-    }).json()
+3. **Hosted Live Setup & Code-Generator UI** ([public/index.html](public/index.html), [public/setup.js](public/setup.js), [public/styles.css](public/styles.css))
+   - Served directly at `/` from the same Express server (light and dark mode).
+   - Provides live email preview (`POST /api/preview` rendered inside a sandboxed `<iframe>`), auto-detected service URL, copyable `.env` block with password masking, and live-updated integration snippets for **Node.js**, **Python**, **cURL**, and **PowerShell**.
+   - Credentials entered in the UI stay strictly client-side in the browser and are never transmitted to or saved on the server.
 
-def verify_otp(email, code):
-    return requests.post(f"{OTP_URL}/otp/verify", json={
-        "email": email, "smtp_user": SMTP_USER, "code": code,
-    }).json().get("verified") is True
+4. **Security Hardening**
+   - **Cryptographic OTPs & HMAC storage:** Codes are generated with `crypto.randomInt(100000, 1000000)` and stored only as HMAC-SHA256 digests keyed with a random 32-byte per-process secret (`crypto.timingSafeEqual` on verify).
+   - **Expiry & single-use:** Codes expire after 5 minutes, are deleted immediately on successful verification, and expired entries are periodically swept from memory.
+   - **Brute-force & lockout protection:** 5 wrong guesses invalidate the active code; 15 wrong guesses within 24 hours lock that email across resends and return HTTP `429` with `Retry-After`.
+   - **Rate limiting:** 5 OTP sends per recipient per 15 minutes + 100 requests per IP per 15 minutes (`trust proxy = 1` configured for Render).
+   - **Strict input validation & headers:** Rejects header-injection characters in email addresses, enforces 16-letter App Password format, enforces JSON on `/api/*` writes (`415`), disables `x-powered-by`, and sets `Content-Security-Policy` (`frame-ancestors 'none'`), `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, and `Cache-Control: no-store`.
+
+5. **Automated Deployment & Keep-Alive** ([render.yaml](render.yaml))
+   - Configured as a one-click Render Blueprint (`free` plan, `healthCheckPath: /health`).
+   - Kept awake 24/7 on Render's free tier via an UptimeRobot HTTP(s) monitor pinging `/health` every 5 minutes.
+
+6. **Automated Test Suite** ([test/app.test.js](test/app.test.js), [test/email-template.test.js](test/email-template.test.js))
+   - Uses Node's built-in `node:test` runner with injected mock SMTP transport and clock (no external test framework or live network calls needed).
+   - Covers OTP send/verify lifecycle, single-use, scoping, resend replacement, expiry, attempt limits, cross-resend lockout, rate limiting, custom templates, HTML escaping, SMTP auth errors, hosted UI serving, CSP headers, and `/api/preview`.
+
+### Project Structure
+
+```text
+.
+├── server.js                  # Entry point: loads .env & otp.config.json, starts Express
+├── src/
+│   ├── app.js                 # Express app: /otp/send, /otp/verify, /health, /api/*, static UI
+│   └── email-template.js      # Template loading, validation, HTML escaping & email rendering
+├── public/
+│   ├── index.html             # Hosted developer setup & code-generator UI
+│   ├── setup.js               # Live preview, .env generator & 4-language snippet generator
+│   └── styles.css             # Responsive light/dark styles
+├── test/
+│   ├── app.test.js            # API, security, lockout, rate-limit & hosted UI tests
+│   └── email-template.test.js # Template validation & HTML rendering tests
+├── otp.config.json            # Default email subject/message/footer wording
+├── render.yaml                # Render Blueprint for one-click deployment
+├── .env.example               # Example environment configuration (PORT)
+└── package.json               # Dependencies & npm scripts
 ```
 
----
+### Tech Stack
 
-## Deploy for Free
+- **Runtime:** Node.js >= 20.12 (ESM, native `crypto`, `fetch`, `process.loadEnvFile()`, `node:test`)
+- **Framework:** Express 5
+- **Email:** Nodemailer 10 (Gmail SMTP)
+- **Rate Limiting:** `express-rate-limit` 8
 
-### 1. Deploy on Render
-
-1. Push this repo to GitHub
-2. Go to [Render Dashboard](https://dashboard.render.com) → **New → Blueprint**
-3. Select your repo — `render.yaml` auto-configures everything
-4. Click **Apply** — live in ~2 minutes
-
-### 2. Keep it awake with UptimeRobot
-
-Render's free tier sleeps after 15 min of no traffic. Fix it in 1 minute:
-
-1. Sign up at [uptimerobot.com](https://uptimerobot.com) (free)
-2. Add a **HTTP(s)** monitor pointing to `https://your-app.onrender.com/health`
-3. Set interval to **5 minutes**
-
-Your server now stays awake 24/7.
-
----
-
-## Security
-
-| Feature | Detail |
-|---------|--------|
-| **OTP storage** | HMAC-hashed, in memory — codes can't be recovered |
-| **Expiry** | 5 minutes, single use |
-| **Brute-force protection** | 5 wrong guesses → code cancelled. 15 wrong in 24h → email locked |
-| **Rate limiting** | 5 OTPs per email per 15 min, 5 test emails per Gmail per 15 min, + 100 req/IP per 15 min |
-| **Input validation** | Strict email format, App Password format (16 letters), HTML-escaped templates |
-| **No storage on server** | Gmail credentials are used once per request and never saved |
-| **Hosted UI** | Served with strict CSP (`frame-ancestors 'none'`), `no-store` API responses, and JSON-only writes |
-
-### Developer's responsibility
-
-- Always call this API **from your backend**, never from browser code
-- Store `SMTP_USER` and `SMTP_PASS` in environment variables
-- After `verified: true`, create a proper session (HttpOnly, Secure cookie)
-- Rate-limit your own "send code" endpoint per visitor IP
-
----
-
-## Limits
-
-| | |
-|---|---|
-| **Gmail daily cap** | ~500 emails/day per Gmail account |
-| **Sender address** | The developer's Gmail (not a custom domain) |
-| **OTP storage** | In-memory — a server restart clears pending codes |
-| **Instances** | Run one instance only (no shared state) |
-
----
-
-## Development
+### Self-Hosting & Local Development
 
 ```bash
-npm test        # run the test suite
-npm start       # start the API + setup UI on http://localhost:3000
+git clone https://github.com/notavishek/OTP-service.git
+cd OTP-service
+npm install
+npm test     # run the test suite
+npm start    # starts API + hosted UI at http://localhost:3000
 ```
+
+> On Windows PowerShell, use `npm.cmd` if script execution is restricted.  
+> Note: OTPs are stored in memory, so run a single instance; restarting the server clears pending codes.
 
 ## License
 

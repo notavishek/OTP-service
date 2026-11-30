@@ -11,7 +11,7 @@
     <header class="top">
       <div class="wrap">
         <h1>Free OTP Service</h1>
-        <p>Add email OTP verification to your backend in 2 minutes. Configure your Gmail and email wording below, test it, and copy the code into your backend.</p>
+        <p>Add email OTP verification to your backend in 2 minutes. Enter your Gmail and customize the email below — everything updates live so you can copy it straight into your backend.</p>
       </div>
     </header>
 
@@ -21,7 +21,7 @@
         <div class="col">
           <section class="card">
             <h2><span class="num">1</span> Your Gmail account</h2>
-            <p class="muted">OTP codes are sent from your Gmail. Nothing is saved on this server — credentials stay in your browser and your own backend's <code>.env</code>.</p>
+            <p class="muted">OTP codes are sent from your Gmail. Everything here stays in your browser — nothing is sent to or saved on this server.</p>
 
             <label for="smtpUser">Gmail address</label>
             <input id="smtpUser" type="email" autocomplete="email" placeholder="you@gmail.com" />
@@ -69,11 +69,6 @@
 
             <button type="button" class="link" id="resetTemplate">Reset to default wording</button>
           </section>
-
-          <div class="actions">
-            <button type="button" class="primary" id="testBtn">Send test email</button>
-          </div>
-          <p id="status" class="status" role="status" aria-live="polite" hidden></p>
         </div>
 
         <!-- Right: live preview -->
@@ -127,7 +122,7 @@
           </li>
         </ol>
         <div class="banner info">
-          <b>Security note:</b> Your Gmail App Password is sent over HTTPS only when sending an email and is immediately discarded — never saved or logged on this server. Always call this API from your backend server, never from browser JavaScript.
+          <b>Security note:</b> Credentials typed on this page never leave your browser. When your backend calls <code>/otp/send</code> over HTTPS, your Gmail App Password is used once to send the email and immediately discarded — never stored or logged. Always call this API from your backend, never from browser JavaScript.
         </div>
       </section>
     </main>
