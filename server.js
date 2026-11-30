@@ -27,7 +27,11 @@ const app = createApp({
 });
 
 const port = Number(process.env.PORT) || 3000;
-app.listen(port, () => {
-  console.log(`OTP service running on http://localhost:${port} (store: ${kind})`);
-  console.log('Hosted setup UI available at / — callers pass their own Gmail credentials per request.');
-});
+if (!process.env.VERCEL) {
+  app.listen(port, () => {
+    console.log(`OTP service running on http://localhost:${port} (store: ${kind})`);
+    console.log('Hosted setup UI available at / — callers pass their own Gmail credentials per request.');
+  });
+}
+
+export default app;

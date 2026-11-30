@@ -4,7 +4,7 @@ A free, open-source **Email OTP (One-Time Password) verification API** with a ho
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Node.js](https://img.shields.io/badge/Node.js-20.12+-green.svg)](https://nodejs.org)
-[![Live Service](https://img.shields.io/badge/Live%20Service-Render-46E3B7.svg)](https://free-otp-service-zmco.onrender.com)
+[![Live Service](https://img.shields.io/badge/Live%20Service-Vercel-000000.svg)](https://otp-service-dun.vercel.app)
 
 
 ---
@@ -23,7 +23,7 @@ You send codes through your own Gmail account (a separate Gmail account just for
 
 ### Step 2 — Generate Your `.env` and Code (Recommended)
 
-Open **[https://free-otp-service-zmco.onrender.com](https://free-otp-service-zmco.onrender.com)** in your browser:
+Open **[https://otp-service-dun.vercel.app](https://otp-service-dun.vercel.app)** in your browser:
 
 1. Enter your **Gmail address** and **App Password**.
 2. *(Optional)* Customize your **App name**, **Subject**, **Message**, and **Footer** — the email preview and code snippets update live as you type.
@@ -34,7 +34,7 @@ Open **[https://free-otp-service-zmco.onrender.com](https://free-otp-service-zmc
 ### Step 3 — Add Credentials to Your Backend `.env`
 
 ```env
-OTP_URL=https://free-otp-service-zmco.onrender.com
+OTP_URL=https://otp-service-dun.vercel.app
 SMTP_USER=your-gmail@gmail.com
 SMTP_PASS=your16letterapppassword
 ```
@@ -44,7 +44,7 @@ SMTP_PASS=your16letterapppassword
 #### Node.js (Node 18+, no packages needed)
 
 ```js
-const OTP_URL = process.env.OTP_URL || 'https://free-otp-service-zmco.onrender.com';
+const OTP_URL = process.env.OTP_URL || 'https://otp-service-dun.vercel.app';
 const SMTP_USER = process.env.SMTP_USER;
 const SMTP_PASS = process.env.SMTP_PASS;
 
@@ -80,7 +80,7 @@ export async function verifyOtp(email, code) {
 import os
 import requests
 
-OTP_URL = os.environ.get("OTP_URL", "https://free-otp-service-zmco.onrender.com")
+OTP_URL = os.environ.get("OTP_URL", "https://otp-service-dun.vercel.app")
 SMTP_USER = os.environ["SMTP_USER"]
 SMTP_PASS = os.environ["SMTP_PASS"]
 
@@ -104,7 +104,7 @@ def verify_otp(email, code):
 
 ```bash
 # 1. Send a 6-digit code
-curl -X POST https://free-otp-service-zmco.onrender.com/otp/send \
+curl -X POST https://otp-service-dun.vercel.app/otp/send \
   -H "Content-Type: application/json" \
   -d '{
     "email": "user@example.com",
@@ -114,7 +114,7 @@ curl -X POST https://free-otp-service-zmco.onrender.com/otp/send \
   }'
 
 # 2. Verify the code
-curl -X POST https://free-otp-service-zmco.onrender.com/otp/verify \
+curl -X POST https://otp-service-dun.vercel.app/otp/verify \
   -H "Content-Type: application/json" \
   -d '{
     "email": "user@example.com",
@@ -125,7 +125,7 @@ curl -X POST https://free-otp-service-zmco.onrender.com/otp/verify \
 
 ### API Reference
 
-Base URL: `https://free-otp-service-zmco.onrender.com`
+Base URL: `https://otp-service-dun.vercel.app`
 
 #### `POST /otp/send`
 
@@ -180,7 +180,7 @@ Developer's Backend               Free OTP Service                    Gmail SMTP
         ├── POST /otp/send ──────────────►│── sends HTML + text email ───►│──► User's inbox
         │   (email, smtp creds, wording)  │                               │
         │                                 │   stores HMAC-hashed OTP      │
-        │                                 │   (in-memory, 5 min TTL)      │
+        │                                 │   (Upstash Redis, 5 min TTL)  │
         │                                 │                               │
         ├── POST /otp/verify ────────────►│                               │
         │   (email, smtp_user, code)      │                               │
@@ -205,38 +205,43 @@ Developer's Backend               Free OTP Service                    Gmail SMTP
    - Credentials entered in the UI stay strictly client-side in the browser and are never transmitted to or saved on the server.
 
 4. **Security Hardening**
-   - **Cryptographic OTPs & HMAC storage:** Codes are generated with `crypto.randomInt(100000, 1000000)` and stored only as HMAC-SHA256 digests keyed with a random 32-byte per-process secret (`crypto.timingSafeEqual` on verify).
-   - **Expiry & single-use:** Codes expire after 5 minutes, are deleted immediately on successful verification, and expired entries are periodically swept from memory.
+   - **Cryptographic OTPs & HMAC storage:** Codes are generated with `crypto.randomInt(100000, 1000000)` and stored only as HMAC-SHA256 digests (`OTP_SECRET` in serverless production, random per-process key locally) verified with `crypto.timingSafeEqual`.
+   - **Expiry & single-use:** Codes expire after 5 minutes (Redis `PX` TTL in production; periodic sweep locally) and are deleted immediately on successful verification.
    - **Brute-force & lockout protection:** 5 wrong guesses invalidate the active code; 15 wrong guesses within 24 hours lock that email across resends and return HTTP `429` with `Retry-After`.
-   - **Rate limiting:** 5 OTP sends per recipient per 15 minutes + 100 requests per IP per 15 minutes (`trust proxy = 1` configured for Render).
+   - **Rate limiting:** 5 OTP sends per recipient per 15 minutes (backed by the shared store) + 100 requests per IP per 15 minutes (`trust proxy = 1`).
    - **Strict input validation & headers:** Rejects header-injection characters in email addresses, enforces 16-letter App Password format, enforces JSON on `/api/*` writes (`415`), disables `x-powered-by`, and sets `Content-Security-Policy` (`frame-ancestors 'none'`), `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, and `Cache-Control: no-store`.
 
-5. **Automated Deployment & Keep-Alive** ([render.yaml](render.yaml))
-   - Configured as a one-click Render Blueprint (`free` plan, `healthCheckPath: /health`).
-   - Kept awake 24/7 on Render's free tier via an UptimeRobot HTTP(s) monitor pinging `/health` every 5 minutes.
+5. **Serverless Deployment & Shared Store** ([api/index.js](api/index.js), [vercel.json](vercel.json), [src/store.js](src/store.js))
+   - Deployed on **Vercel** (free Hobby tier, instant wake-up, open outbound SMTP port `587` STARTTLS) with **Upstash Redis** (free tier REST API via native `fetch`) storing OTPs, attempt counts, lockouts, and per-recipient send limits across serverless instances.
+   - Falls back automatically to an in-memory store for zero-config local development and tests.
 
-6. **Automated Test Suite** ([test/app.test.js](test/app.test.js), [test/email-template.test.js](test/email-template.test.js))
-   - Uses Node's built-in `node:test` runner with injected mock SMTP transport and clock (no external test framework or live network calls needed).
-   - Covers OTP send/verify lifecycle, single-use, scoping, resend replacement, expiry, attempt limits, cross-resend lockout, rate limiting, custom templates, HTML escaping, SMTP auth errors, hosted UI serving, CSP headers, and `/api/preview`.
+6. **Automated Test Suite** ([test/app.test.js](test/app.test.js), [test/store.test.js](test/store.test.js), [test/email-template.test.js](test/email-template.test.js))
+   - Uses Node's built-in `node:test` runner with injected mock SMTP transport, mock Upstash REST server, and fake clock (25 tests, no external test framework or live network calls needed).
+   - Covers OTP send/verify lifecycle, single-use, scoping, resend replacement, expiry, attempt limits, cross-resend lockout, rate limiting, custom templates, HTML escaping, SMTP auth errors, Upstash Redis commands/TTLs, multi-instance serverless sharing, hosted UI serving, CSP headers, and `/api/preview`.
 
 ### Project Structure
 
 ```text
 .
-├── server.js                  # Entry point: loads .env & otp.config.json, starts Express
+├── api/
+│   └── index.js               # Vercel serverless entrypoint exporting the Express app
+├── server.js                  # Local / container entry point: loads .env & otp.config.json
 ├── src/
 │   ├── app.js                 # Express app: /otp/send, /otp/verify, /health, /api/*, static UI
+│   ├── store.js               # Persistence layer: Upstash Redis REST + local in-memory store
 │   └── email-template.js      # Template loading, validation, HTML escaping & email rendering
 ├── public/
 │   ├── index.html             # Hosted developer setup & code-generator UI
 │   ├── setup.js               # Live preview, .env generator & 4-language snippet generator
 │   └── styles.css             # Responsive light/dark styles
 ├── test/
-│   ├── app.test.js            # API, security, lockout, rate-limit & hosted UI tests
+│   ├── app.test.js            # API, security, lockout, rate-limit, serverless & UI tests
+│   ├── store.test.js          # Upstash Redis REST & store factory tests
 │   └── email-template.test.js # Template validation & HTML rendering tests
 ├── otp.config.json            # Default email subject/message/footer wording
-├── render.yaml                # Render Blueprint for one-click deployment
-├── .env.example               # Example environment configuration (PORT)
+├── vercel.json                # Vercel routing, function config & CSP headers
+├── Dockerfile                 # Optional lightweight container image (node:22-alpine)
+├── .env.example               # Example environment configuration
 └── package.json               # Dependencies & npm scripts
 ```
 
@@ -244,8 +249,9 @@ Developer's Backend               Free OTP Service                    Gmail SMTP
 
 - **Runtime:** Node.js >= 20.12 (ESM, native `crypto`, `fetch`, `process.loadEnvFile()`, `node:test`)
 - **Framework:** Express 5
-- **Email:** Nodemailer 10 (Gmail SMTP)
-- **Rate Limiting:** `express-rate-limit` 8
+- **Email:** Nodemailer 10 (Gmail SMTP port `587` STARTTLS)
+- **Storage:** Upstash Redis REST API (serverless) / in-memory `Map` (local)
+- **Rate Limiting:** Shared store per-recipient limiter + `express-rate-limit` 8 per-IP limiter
 
 ### Self-Hosting & Local Development
 
@@ -253,12 +259,12 @@ Developer's Backend               Free OTP Service                    Gmail SMTP
 git clone https://github.com/notavishek/OTP-service.git
 cd OTP-service
 npm install
-npm test     # run the test suite
+npm test     # run the test suite (25 tests)
 npm start    # starts API + hosted UI at http://localhost:3000
 ```
 
 > On Windows PowerShell, use `npm.cmd` if script execution is restricted.  
-> Note: OTPs are stored in memory, so run a single instance; restarting the server clears pending codes.
+> For serverless deployments (Vercel), set `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN`, and `OTP_SECRET` in Environment Variables.
 
 ## License
 
