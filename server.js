@@ -1,22 +1,32 @@
-import { fileURLToPath } from 'node:url';
+import fs from 'node:fs';
 import { createApp } from './src/app.js';
-import { loadTemplate } from './src/email-template.js';
+import { DEFAULT_TEMPLATE, validateTemplate } from './src/email-template.js';
 import { createStoreFromEnv } from './src/store.js';
 
-// Load .env for local development (Node >= 20.12). On cloud hosts the
-// variables come from the dashboard and there is no .env file.
-try {
-  process.loadEnvFile();
-} catch (err) {
-  if (err.code !== 'ENOENT') throw err;
+// Load .env for local development only (Node >= 20.12). On Vercel/cloud hosts
+// env vars come from the dashboard.
+if (!process.env.VERCEL && typeof process.loadEnvFile === 'function') {
+  try {
+    process.loadEnvFile();
+  } catch (err) {
+    if (err.code !== 'ENOENT') throw err;
+  }
 }
 
-let template;
+let template = { ...DEFAULT_TEMPLATE };
 try {
-  template = await loadTemplate(fileURLToPath(new URL('./otp.config.json', import.meta.url)));
+  const raw = fs.readFileSync(new URL('./otp.config.json', import.meta.url), 'utf8');
+  const checked = validateTemplate(JSON.parse(raw));
+  if (checked.errors) {
+    const details = Object.entries(checked.errors).map(([k, v]) => `${k}: ${v}`).join('; ');
+    throw new Error(`otp.config.json has invalid values (${details}).`);
+  }
+  template = checked.template;
 } catch (err) {
-  console.error(err.message);
-  process.exit(1);
+  if (err.code !== 'ENOENT') {
+    console.error(err.message);
+    if (!process.env.VERCEL) process.exit(1);
+  }
 }
 
 const { kind, store } = createStoreFromEnv(process.env);

@@ -1,17 +1,5 @@
 {
   "version": 2,
-  "functions": {
-    "api/index.js": {
-      "maxDuration": 30,
-      "includeFiles": "otp.config.json"
-    }
-  },
-  "rewrites": [
-    { "source": "/", "destination": "/index.html" },
-    { "source": "/health", "destination": "/api/index.js" },
-    { "source": "/otp/(.*)", "destination": "/api/index.js" },
-    { "source": "/api/(.*)", "destination": "/api/index.js" }
-  ],
   "headers": [
     {
       "source": "/(.*)",
