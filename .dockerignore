@@ -1,9 +1,0 @@
-node_modules
-.env
-.git
-.gitignore
-test
-README.md
-LICENSE
-render.yaml
-.env.example
