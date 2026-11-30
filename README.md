@@ -32,8 +32,8 @@ Your Backend                    Free OTP Service                 Gmail SMTP
 ### For the server owner (you)
 
 ```bash
-git clone https://github.com/YOUR_USERNAME/free-otp-service.git
-cd free-otp-service
+git clone https://github.com/notavishek/OTP-service.git
+cd OTP-service
 npm install
 npm start
 ```
