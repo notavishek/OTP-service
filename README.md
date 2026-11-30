@@ -11,7 +11,7 @@ A free, open-source **Email OTP (One-Time Password) verification API** with a ho
 
 ---
 
-# Part 1 — How to Use It in Your Project
+# How to Use It in Your Project
 
 Everything you need to add email OTP login or verification to your own backend.
 
@@ -170,7 +170,7 @@ Health check endpoint. Returns `200 { "status": "ok" }`.
 
 ---
 
-# Part 2 — About This Project
+# About This Project
 
 An overview of the architecture, features, security design, testing, and deployment implemented in this repository.
 
