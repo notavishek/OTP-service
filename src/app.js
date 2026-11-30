@@ -250,7 +250,14 @@ export function createApp({
     const emailContent = renderEmail(emailTemplate, { code: otp, appName });
 
     const transporter = createTransport({
-      service: 'gmail',
+      host: 'smtp.gmail.com',
+      port: 587,
+      secure: false, // STARTTLS on port 587 (recommended on cloud hosts like Koyeb)
+      requireTLS: true,
+      family: 4, // avoid IPv6 timeouts in container environments
+      connectionTimeout: 10_000,
+      greetingTimeout: 10_000,
+      socketTimeout: 15_000,
       auth: { user: smtpUser, pass: smtpPass },
     });
 
