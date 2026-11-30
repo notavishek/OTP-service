@@ -9,16 +9,20 @@ const SMTP_PASS = 'abcdefghijklmnop'; // 16-letter app password
 
 async function startServer(t, overrides = {}) {
   const sent = [];
+  const transports = [];
   let clock = Date.now();
   const app = createApp({
     now: () => clock,
-    createTransport: () => ({
-      sendMail: async (message) => {
-        if (overrides.failSend) throw new Error(overrides.failSend);
-        sent.push(message);
-      },
-      close() {},
-    }),
+    createTransport: (options) => {
+      transports.push(options);
+      return {
+        sendMail: async (message) => {
+          if (overrides.failSend) throw new Error(overrides.failSend);
+          sent.push(message);
+        },
+        close() {},
+      };
+    },
     ...overrides,
   });
   const server = app.listen(0, '127.0.0.1');
@@ -54,7 +58,7 @@ async function startServer(t, overrides = {}) {
   });
 
   const lastCode = () => sent.at(-1).text.match(/\b(\d{6})\b/)[1];
-  return { sent, call, lastCode, sendBody, verifyBody, advance: (ms) => (clock += ms) };
+  return { base, sent, transports, call, lastCode, sendBody, verifyBody, advance: (ms) => (clock += ms) };
 }
 
 test('health check is public', async (t) => {
@@ -313,4 +317,114 @@ test('a successful verify resets the failure count', async (t) => {
   await call('/otp/verify', verifyBody(email, wrongFor(lastCode())));
   const res = await call('/otp/verify', verifyBody(email, wrongFor(lastCode())));
   assert.equal(res.status, 400, 'count restarted after success, so not locked yet');
+});
+
+test('accepts per-request custom subject, message and footer in /otp/send', async (t) => {
+  const { call, sent, lastCode, sendBody } = await startServer(t);
+  const res = await call(
+    '/otp/send',
+    sendBody('u@example.com', {
+      app_name: 'ShopSite',
+      subject: 'Welcome to {app} — code inside',
+      message: 'Hi <there>, sign in to {app}:',
+      footer: 'Expires soon.',
+    }),
+  );
+  assert.equal(res.status, 200);
+  assert.equal(sent[0].subject, 'Welcome to ShopSite — code inside');
+  assert.match(sent[0].html, /Hi &lt;there&gt;, sign in to ShopSite:/);
+  assert.match(sent[0].html, /Expires soon\./);
+  assert.ok(sent[0].html.includes(lastCode()));
+
+  // Rejects invalid custom template fields.
+  const emptySubj = await call('/otp/send', sendBody('u@example.com', { subject: '   ' }));
+  assert.equal(emptySubj.status, 400);
+  assert.ok(emptySubj.body.errors.subject);
+
+  const tooLong = await call('/otp/send', sendBody('u@example.com', { message: 'x'.repeat(1001) }));
+  assert.equal(tooLong.status, 400);
+  assert.ok(tooLong.body.errors.message);
+});
+
+test('serves the hosted developer UI at / with security headers', async (t) => {
+  const { base } = await startServer(t);
+  const htmlRes = await fetch(base + '/');
+  assert.equal(htmlRes.status, 200);
+  assert.match(htmlRes.headers.get('content-type') || '', /text\/html/);
+  assert.match(htmlRes.headers.get('content-security-policy') || '', /frame-ancestors 'none'/);
+  assert.equal(htmlRes.headers.get('x-content-type-options'), 'nosniff');
+  const html = await htmlRes.text();
+  assert.match(html, /Free OTP Service/);
+
+  assert.equal((await fetch(base + '/styles.css')).status, 200);
+  assert.equal((await fetch(base + '/setup.js')).status, 200);
+});
+
+test('hosted UI /api/state and /api/preview work', async (t) => {
+  const { call } = await startServer(t);
+  const state = await call('/api/state');
+  assert.equal(state.status, 200);
+  assert.equal(state.body.template.appName, 'MyApp');
+
+  const pv = await call('/api/preview', {
+    template: { appName: 'Acme', subject: '{app} code', message: 'Hi <b>', footer: 'Bye' },
+  });
+  assert.equal(pv.status, 200);
+  assert.equal(pv.body.subject, 'Acme code');
+  assert.match(pv.body.html, /Hi &lt;b&gt;/);
+  assert.match(pv.body.html, /482917/);
+
+  const badPv = await call('/api/preview', { template: { appName: '' } });
+  assert.equal(badPv.status, 400);
+  assert.ok(badPv.body.errors.appName);
+});
+
+test('hosted UI /api/test-email validates, sends to owner, maps auth error and rate limits', async (t) => {
+  const { base, call, sent, transports } = await startServer(t, {
+    testEmailLimit: { windowMs: 60_000, limit: 2 },
+  });
+  const form = {
+    smtpUser: 'owner@gmail.com',
+    smtpPass: 'abcd efgh ijkl mnop',
+    template: { appName: 'Acme', subject: 'Code for {app}', message: 'Hi', footer: 'Bye' },
+  };
+
+  // Non-JSON POST is rejected.
+  const nonJson = await fetch(base + '/api/test-email', {
+    method: 'POST',
+    headers: { 'content-type': 'text/plain' },
+    body: 'x',
+  });
+  assert.equal(nonJson.status, 415);
+
+  // Bad form values rejected with 400.
+  const badForm = await call('/api/test-email', { ...form, smtpPass: 'NotAnAppPass123!' });
+  assert.equal(badForm.status, 400);
+  assert.match(badForm.body.errors.smtpPass, /16 letters/);
+
+  // Valid test email sends to owner@gmail.com with spaces stripped from password.
+  const ok1 = await call('/api/test-email', form);
+  assert.equal(ok1.status, 200);
+  assert.equal(ok1.body.sentTo, 'owner@gmail.com');
+  assert.equal(sent[0].to, 'owner@gmail.com');
+  assert.equal(sent[0].subject, 'Code for Acme');
+  assert.equal(transports[0].auth.pass, 'abcdefghijklmnop');
+
+  // Second request allowed, third is rate-limited.
+  assert.equal((await call('/api/test-email', form)).status, 200);
+  const limited = await call('/api/test-email', form);
+  assert.equal(limited.status, 429);
+});
+
+test('hosted UI /api/test-email returns 401 when Gmail rejects credentials', async (t) => {
+  const { call } = await startServer(t, {
+    failSend: 'Invalid login: 535-5.7.8 Username and Password not accepted',
+  });
+  const res = await call('/api/test-email', {
+    smtpUser: 'owner@gmail.com',
+    smtpPass: 'abcdefghijklmnop',
+    template: { appName: 'Acme', subject: 'Code', message: 'Hi', footer: 'Bye' },
+  });
+  assert.equal(res.status, 401);
+  assert.match(res.body.error, /App Password/);
 });

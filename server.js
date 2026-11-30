@@ -22,6 +22,6 @@ const app = createApp({ template });
 
 const port = Number(process.env.PORT) || 3000;
 app.listen(port, () => {
-  console.log(`OTP service running on port ${port}`);
-  console.log('Ready to accept requests. Users pass their own Gmail credentials per call.');
+  console.log(`OTP service running on http://localhost:${port}`);
+  console.log('Hosted setup UI available at / — callers pass their own Gmail credentials per request.');
 });

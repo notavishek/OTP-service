@@ -15,6 +15,8 @@
   --err-text: #b91c1c;
   --warn-bg: #fffbeb;
   --warn-text: #92400e;
+  --info-bg: #eff6ff;
+  --info-text: #1e40af;
   color-scheme: light dark;
 }
 
@@ -36,6 +38,8 @@
     --err-text: #fca5a5;
     --warn-bg: #2b2111;
     --warn-text: #fcd34d;
+    --info-bg: #111d36;
+    --info-text: #93c5fd;
   }
 }
 
@@ -279,6 +283,12 @@ summary:focus-visible {
   margin-top: 0;
 }
 
+.banner.info {
+  background: var(--info-bg);
+  color: var(--info-text);
+  margin-bottom: 0;
+}
+
 details.help {
   margin-top: 14px;
   border: 1px solid var(--border);
@@ -330,7 +340,7 @@ details.help ol {
   margin-bottom: 10px;
 }
 
-/* Connect + go live */
+/* Connect */
 .wide h2 {
   margin-bottom: 12px;
 }
@@ -344,31 +354,8 @@ details.help ol {
   margin-bottom: 18px;
 }
 
-.steps .sub {
-  margin-top: 8px;
-  padding-left: 20px;
-}
-
-.steps .sub li {
-  margin-bottom: 6px;
-}
-
 .steps input {
   margin-top: 8px;
-}
-
-.code-line {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-top: 8px;
-}
-
-.code-line code {
-  flex: 1;
-  padding: 9px 12px;
-  overflow-x: auto;
-  white-space: nowrap;
 }
 
 .copy {
@@ -421,16 +408,29 @@ details.help ol {
   margin-bottom: 10px;
 }
 
-.code-block .copy {
+.env-block {
+  border-radius: 10px;
+  margin-top: 8px;
+}
+
+.code-block > .copy,
+.code-actions {
   position: absolute;
   top: 10px;
   right: 10px;
+  display: flex;
+  gap: 6px;
 }
 
 .code-block pre {
   margin: 0;
   padding: 16px;
+  padding-right: 110px;
   overflow-x: auto;
+}
+
+.env-block pre {
+  padding-right: 170px;
 }
 
 .code-block code {
@@ -438,22 +438,4 @@ details.help ol {
   padding: 0;
   font-size: 0.85rem;
   line-height: 1.6;
-}
-
-.env-table {
-  border-collapse: collapse;
-  margin-top: 10px;
-  width: 100%;
-}
-
-.env-table td {
-  padding: 8px 10px;
-  border-top: 1px solid var(--border);
-  font-size: 0.9rem;
-  vertical-align: middle;
-  overflow-wrap: anywhere;
-}
-
-.env-table td:last-child {
-  text-align: right;
 }

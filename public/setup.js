@@ -1,6 +1,5 @@
-// Setup page logic. Talks to the local setup server (/api/*) for preview and
-// test-email only.  No secrets are saved to the server — the user's Gmail
-// credentials stay in the browser and get baked into the integration code.
+// Hosted UI logic. Runs in the browser; credentials are never stored on the server.
+// Talks to /api/state, /api/preview and /api/test-email on the same origin.
 
 const $ = (id) => document.getElementById(id);
 const templateFields = ['appName', 'subject', 'message', 'footer'];
@@ -12,19 +11,24 @@ const DEFAULTS = {
   footer: "This code expires in 5 minutes. If you didn't request it, you can safely ignore this email.",
 };
 
-const state = { lang: 'node' };
+const state = {
+  defaults: { ...DEFAULTS },
+  lang: 'node',
+  showEnvPass: false,
+};
 
 // ---------- helpers ----------
 async function api(path, body) {
-  const options = body === undefined
-    ? {}
-    : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) };
+  const options =
+    body === undefined
+      ? {}
+      : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) };
   try {
     const res = await fetch(path, options);
     const data = await res.json().catch(() => ({}));
     return { ok: res.ok, data };
   } catch {
-    return { ok: false, data: { error: 'Lost connection to the setup tool. Is "npm run setup" still running?' } };
+    return { ok: false, data: { error: 'Could not reach the OTP server. Check your connection and try again.' } };
   }
 }
 
@@ -98,31 +102,62 @@ async function updatePreview() {
 
 // ---------- snippets ----------
 function serviceUrl() {
-  return ($('serviceUrl').value.trim() || 'https://free-otp-service-zmco.onrender.com').replace(/\/+$/, '');
+  return ($('serviceUrl').value.trim() || window.location.origin).replace(/\/+$/, '');
 }
+
+// Returns only the custom wording fields that differ from the server defaults.
+function customEmailFields() {
+  const fields = {};
+  for (const key of ['subject', 'message', 'footer']) {
+    const val = $(key).value.trim();
+    if (val !== state.defaults[key]) fields[key] = val;
+  }
+  return fields;
+}
+
+function envText({ revealPass = false } = {}) {
+  const url = serviceUrl();
+  const smtpUser = $('smtpUser').value.trim() || 'you@gmail.com';
+  const rawPass = $('smtpPass').value.replace(/\s+/g, '');
+  const smtpPass = rawPass
+    ? revealPass
+      ? rawPass
+      : '•'.repeat(rawPass.length)
+    : 'your-16-letter-app-password';
+  return `OTP_URL=${url}\nSMTP_USER=${smtpUser}\nSMTP_PASS=${smtpPass}`;
+}
+
+// Safely single-quote a string for bash/sh (curl) or PowerShell.
+const shSingleQuote = (s) => `'${s.replaceAll("'", "'\\''")}'`;
+const psSingleQuote = (s) => `'${s.replaceAll("'", "''")}'`;
 
 function snippet(lang) {
   const url = serviceUrl();
   const smtpUser = $('smtpUser').value.trim() || 'you@gmail.com';
-  const smtpPass = $('smtpPass').value.trim() ? '****' : 'YOUR_APP_PASSWORD';
   const appName = $('appName').value.trim() || 'MyApp';
+  const custom = customEmailFields();
+  const customEntries = Object.entries(custom);
+
   switch (lang) {
-    case 'python':
+    case 'python': {
+      const extraLines = customEntries
+        .map(([k, v]) => `        ${JSON.stringify(k)}: ${JSON.stringify(v)},`)
+        .join('\n');
       return `# otp.py: add this to your backend.  (pip install requests)
 import os
 import requests
 
-OTP_URL = "${url}"
-SMTP_USER = os.environ["SMTP_USER"]       # your Gmail address
-SMTP_PASS = os.environ["SMTP_PASS"]       # your Gmail App Password
+OTP_URL = os.environ.get("OTP_URL", ${JSON.stringify(url)})
+SMTP_USER = os.environ["SMTP_USER"]
+SMTP_PASS = os.environ["SMTP_PASS"]
 
-def send_otp(email, app_name="${appName}"):
+def send_otp(email):
     """Emails a 6-digit code to the user."""
     return requests.post(OTP_URL + "/otp/send", json={
         "email": email,
         "smtp_user": SMTP_USER,
         "smtp_pass": SMTP_PASS,
-        "app_name": app_name,
+        "app_name": ${JSON.stringify(appName)},${extraLines ? `\n${extraLines}` : ''}
     }, timeout=60).json()
 
 def verify_otp(email, code):
@@ -137,35 +172,65 @@ def verify_otp(email, code):
 #   send_otp("user@example.com")
 #   if verify_otp("user@example.com", "123456"):
 #       ...  # sign the user in`;
-    case 'curl':
-      return `# macOS / Linux / Git Bash
-# 1. Send a code (check recipient's inbox)
+    }
+    case 'curl': {
+      const sendPayload = JSON.stringify({
+        email: 'user@example.com',
+        smtp_user: smtpUser,
+        smtp_pass: 'YOUR_APP_PASSWORD',
+        app_name: appName,
+        ...custom,
+      });
+      const verifyPayload = JSON.stringify({
+        email: 'user@example.com',
+        smtp_user: smtpUser,
+        code: '123456',
+      });
+      return `# macOS / Linux / Git Bash (replace YOUR_APP_PASSWORD)
+# 1. Send a code
 curl -X POST ${url}/otp/send \\
   -H "Content-Type: application/json" \\
-  -d '{"email": "user@example.com", "smtp_user": "${smtpUser}", "smtp_pass": "${smtpPass}", "app_name": "${appName}"}'
+  -d ${shSingleQuote(sendPayload)}
 
 # 2. Verify it (replace 123456 with the code)
 curl -X POST ${url}/otp/verify \\
   -H "Content-Type: application/json" \\
-  -d '{"email": "user@example.com", "smtp_user": "${smtpUser}", "code": "123456"}'`;
-    case 'powershell':
-      return `# Windows PowerShell
-# 1. Send a code (check recipient's inbox)
+  -d ${shSingleQuote(verifyPayload)}`;
+    }
+    case 'powershell': {
+      const sendPayload = JSON.stringify({
+        email: 'user@example.com',
+        smtp_user: smtpUser,
+        smtp_pass: 'YOUR_APP_PASSWORD',
+        app_name: appName,
+        ...custom,
+      });
+      const verifyPayload = JSON.stringify({
+        email: 'user@example.com',
+        smtp_user: smtpUser,
+        code: '123456',
+      });
+      return `# Windows PowerShell (replace YOUR_APP_PASSWORD)
+# 1. Send a code
 Invoke-RestMethod -Method Post -Uri ${url}/otp/send \`
   -ContentType 'application/json' \`
-  -Body '{"email": "user@example.com", "smtp_user": "${smtpUser}", "smtp_pass": "${smtpPass}", "app_name": "${appName}"}'
+  -Body ${psSingleQuote(sendPayload)}
 
 # 2. Verify it (replace 123456 with the code)
 Invoke-RestMethod -Method Post -Uri ${url}/otp/verify \`
   -ContentType 'application/json' \`
-  -Body '{"email": "user@example.com", "smtp_user": "${smtpUser}", "code": "123456"}'`;
-    default:
+  -Body ${psSingleQuote(verifyPayload)}`;
+    }
+    default: {
+      const extraLines = customEntries
+        .map(([k, v]) => `      ${k}: ${JSON.stringify(v)},`)
+        .join('\n');
       return `// otp.js: add this to your backend. (Node 18+, no packages needed)
-const OTP_URL = '${url}';
-const SMTP_USER = process.env.SMTP_USER;       // your Gmail address
-const SMTP_PASS = process.env.SMTP_PASS;       // your Gmail App Password
+const OTP_URL = process.env.OTP_URL || ${JSON.stringify(url)};
+const SMTP_USER = process.env.SMTP_USER;
+const SMTP_PASS = process.env.SMTP_PASS;
 
-async function sendOtp(email, appName = '${appName}') {
+export async function sendOtp(email) {
   const res = await fetch(OTP_URL + '/otp/send', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -173,14 +238,14 @@ async function sendOtp(email, appName = '${appName}') {
       email,
       smtp_user: SMTP_USER,
       smtp_pass: SMTP_PASS,
-      app_name: appName,
+      app_name: ${JSON.stringify(appName)},${extraLines ? `\n${extraLines}` : ''}
     }),
     signal: AbortSignal.timeout(60_000),
   });
   return res.json();
 }
 
-async function verifyOtp(email, code) {
+export async function verifyOtp(email, code) {
   const res = await fetch(OTP_URL + '/otp/verify', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -191,22 +256,28 @@ async function verifyOtp(email, code) {
   return data.verified === true;
 }
 
-export { sendOtp, verifyOtp };
-
 // Usage:
 //   await sendOtp('user@example.com');
 //   if (await verifyOtp('user@example.com', '123456')) {
 //     // sign the user in
 //   }`;
+    }
   }
 }
 
 function renderConnect() {
+  $('envSnippet').textContent = envText({ revealPass: state.showEnvPass });
+  $('toggleEnvPass').textContent = state.showEnvPass ? 'Hide' : 'Show';
   $('snippet').textContent = snippet(state.lang);
 }
 
 // ---------- events ----------
-for (const f of templateFields) $(f).addEventListener('input', schedulePreview);
+for (const f of templateFields) {
+  $(f).addEventListener('input', () => {
+    schedulePreview();
+    renderConnect();
+  });
+}
 $('smtpUser').addEventListener('input', () => {
   schedulePreview();
   renderConnect();
@@ -221,8 +292,17 @@ $('togglePass').addEventListener('click', () => {
   $('togglePass').textContent = show ? 'Hide' : 'Show';
 });
 
+$('toggleEnvPass').addEventListener('click', () => {
+  state.showEnvPass = !state.showEnvPass;
+  renderConnect();
+});
+
+$('copyEnv').addEventListener('click', (e) =>
+  copyText(envText({ revealPass: true }), e.currentTarget),
+);
+
 $('resetTemplate').addEventListener('click', () => {
-  for (const f of templateFields) $(f).value = DEFAULTS[f];
+  for (const f of templateFields) $(f).value = state.defaults[f];
   updatePreview();
   renderConnect();
 });
@@ -254,9 +334,6 @@ $('testBtn').addEventListener('click', () =>
 );
 
 $('copySnippet').addEventListener('click', (e) => copyText(snippet(state.lang), e.currentTarget));
-document.querySelectorAll('[data-copy]').forEach((btn) =>
-  btn.addEventListener('click', () => copyText(btn.dataset.copy, btn)),
-);
 
 document.querySelectorAll('.tab').forEach((tab) =>
   tab.addEventListener('click', () => {
@@ -268,19 +345,12 @@ document.querySelectorAll('.tab').forEach((tab) =>
 
 // ---------- init ----------
 (async () => {
-  // Load default template from server
   const res = await api('/api/state');
   if (res.ok && res.data.template) {
-    for (const f of templateFields) $(f).value = res.data.template[f] || DEFAULTS[f];
-  } else {
-    for (const f of templateFields) $(f).value = DEFAULTS[f];
+    state.defaults = { ...DEFAULTS, ...res.data.template };
   }
-  $('serviceUrl').value = 'https://free-otp-service-zmco.onrender.com';
-
-  if (res.ok && res.data.templateError) {
-    $('template-warning').textContent = `${res.data.templateError} Showing the default wording.`;
-    $('template-warning').hidden = false;
-  }
+  for (const f of templateFields) $(f).value = state.defaults[f];
+  $('serviceUrl').value = window.location.origin;
 
   await updatePreview();
   renderConnect();

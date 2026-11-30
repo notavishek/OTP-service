@@ -29,6 +29,19 @@ Pass your Gmail address and App Password in the request. The server sends the 6-
 
 ## Quick Start
 
+### Easiest way: use the interactive Setup UI
+
+Open **[https://free-otp-service-zmco.onrender.com](https://free-otp-service-zmco.onrender.com)** in your browser:
+
+1. Enter your **Gmail address** and [App Password](https://myaccount.google.com/apppasswords)
+2. Customize your **App name**, **Subject**, **Message**, and **Footer** with live preview
+3. Click **Send test email** to verify your Gmail works
+4. Copy the generated **`.env`** values and **backend code** (Node.js, Python, cURL, or PowerShell)
+
+Nothing is stored on the server — your credentials stay in your browser and your own backend's `.env`.
+
+### Or call the API directly
+
 All you need:
 1. The **Service URL**: `https://free-otp-service-zmco.onrender.com`
 2. Your Gmail address + a Google [App Password](https://myaccount.google.com/apppasswords)
@@ -73,7 +86,10 @@ Sends a 6-digit verification code to the recipient's email.
 | `email` | string | ✅ | Recipient's email address |
 | `smtp_user` | string | ✅ | Developer's Gmail address |
 | `smtp_pass` | string | ✅ | Developer's Gmail App Password (16 letters) |
-| `app_name` | string | ❌ | Shown as sender name and in email body (default: `"OTP Service"`) |
+| `app_name` | string | ❌ | Shown as sender name and replaces `{app}` (default: `"OTP Service"`) |
+| `subject` | string | ❌ | Custom email subject (up to 150 chars, supports `{app}`) |
+| `message` | string | ❌ | Custom text above the 6-digit code (up to 1000 chars, supports `{app}`) |
+| `footer` | string | ❌ | Custom text below the 6-digit code (up to 500 chars, supports `{app}`) |
 
 **Responses:**
 
@@ -179,24 +195,6 @@ Your server now stays awake 24/7.
 
 ---
 
-## Setup Page
-
-A local interactive tool to help developers get started:
-
-```bash
-npm run setup
-```
-
-Opens at `http://localhost:3001`. Developers can:
-- Enter their Gmail + App Password
-- Customize the OTP email (subject, message, footer) with live preview
-- Send a test email
-- Copy ready-made integration code (Node.js, Python, cURL, PowerShell)
-
-> The setup page is local-only and is never deployed. No credentials are stored.
-
----
-
 ## Security
 
 | Feature | Detail |
@@ -204,10 +202,10 @@ Opens at `http://localhost:3001`. Developers can:
 | **OTP storage** | HMAC-hashed, in memory — codes can't be recovered |
 | **Expiry** | 5 minutes, single use |
 | **Brute-force protection** | 5 wrong guesses → code cancelled. 15 wrong in 24h → email locked |
-| **Rate limiting** | 5 OTPs per email per 15 min + 100 req/IP per 15 min |
+| **Rate limiting** | 5 OTPs per email per 15 min, 5 test emails per Gmail per 15 min, + 100 req/IP per 15 min |
 | **Input validation** | Strict email format, App Password format (16 letters), HTML-escaped templates |
 | **No storage on server** | Gmail credentials are used once per request and never saved |
-| **Setup page** | Binds to `127.0.0.1` only, with DNS-rebinding and CSRF protection |
+| **Hosted UI** | Served with strict CSP (`frame-ancestors 'none'`), `no-store` API responses, and JSON-only writes |
 
 ### Developer's responsibility
 
@@ -232,9 +230,8 @@ Opens at `http://localhost:3001`. Developers can:
 ## Development
 
 ```bash
-npm test        # 23 tests
-npm start       # start the server
-npm run setup   # open the setup page
+npm test        # run the test suite
+npm start       # start the API + setup UI on http://localhost:3000
 ```
 
 ## License

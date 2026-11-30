@@ -1,7 +1,7 @@
 import fs from 'node:fs/promises';
 
-// The email wording lives in otp.config.json (edited by `npm run setup`).
-// It holds no secrets, so it can be committed and deploys with the code.
+// Default email wording lives in otp.config.json (callers can also override
+// app_name, subject, message and footer per request).
 
 export const APP_NAME_RE = /^[A-Za-z0-9][A-Za-z0-9 _.-]{0,49}$/;
 export const LIMITS = { subject: 150, message: 1000, footer: 500 };
@@ -59,12 +59,12 @@ export async function loadTemplate(filePath) {
   try {
     parsed = JSON.parse(raw);
   } catch {
-    throw new Error(`${filePath} is not valid JSON. Fix it or run "npm run setup".`);
+    throw new Error(`${filePath} is not valid JSON.`);
   }
   const result = validateTemplate(parsed);
   if (result.errors) {
     const details = Object.entries(result.errors).map(([k, v]) => `${k}: ${v}`).join('; ');
-    throw new Error(`${filePath} has invalid values (${details}). Run "npm run setup" to fix.`);
+    throw new Error(`${filePath} has invalid values (${details}).`);
   }
   return result.template;
 }

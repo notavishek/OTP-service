@@ -10,7 +10,6 @@
   },
   "scripts": {
     "start": "node server.js",
-    "setup": "node setup/server.js",
     "test": "node --test"
   },
   "dependencies": {

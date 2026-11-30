@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Free OTP Service — Get Started</title>
+    <title>Free OTP Service — Setup &amp; Code Generator</title>
     <link rel="stylesheet" href="/styles.css" />
     <script src="/setup.js" defer></script>
   </head>
@@ -11,19 +11,17 @@
     <header class="top">
       <div class="wrap">
         <h1>Free OTP Service</h1>
-        <p>Add email OTP verification to your app in 2 minutes. Enter your Gmail credentials below, test, and copy the integration code into your backend.</p>
+        <p>Add email OTP verification to your backend in 2 minutes. Configure your Gmail and email wording below, test it, and copy the code into your backend.</p>
       </div>
     </header>
 
     <main class="wrap">
-      <p id="template-warning" class="banner warn" hidden></p>
-
       <div class="grid">
         <!-- Left: settings -->
         <div class="col">
           <section class="card">
             <h2><span class="num">1</span> Your Gmail account</h2>
-            <p class="muted">OTP codes will be sent from this Gmail. Each developer uses their own credentials — nothing is stored on the server.</p>
+            <p class="muted">OTP codes are sent from your Gmail. Nothing is saved on this server — credentials stay in your browser and your own backend's <code>.env</code>.</p>
 
             <label for="smtpUser">Gmail address</label>
             <input id="smtpUser" type="email" autocomplete="email" placeholder="you@gmail.com" />
@@ -51,7 +49,7 @@
 
           <section class="card">
             <h2><span class="num">2</span> Email content <span class="muted small">(optional)</span></h2>
-            <p class="muted">Customize what the OTP email looks like. Write <code>{app}</code> to insert your app name. The 6-digit code is always shown in a box between the message and the footer.</p>
+            <p class="muted">Customize what your OTP email says. Write <code>{app}</code> to insert your app name. The 6-digit code is always shown in a box between the message and the footer.</p>
 
             <label for="appName">App name <span class="muted small">(shown as the sender name)</span></label>
             <input id="appName" type="text" maxlength="50" placeholder="MyApp" />
@@ -73,7 +71,7 @@
           </section>
 
           <div class="actions">
-            <button type="button" class="secondary" id="testBtn">Send test email</button>
+            <button type="button" class="primary" id="testBtn">Send test email</button>
           </div>
           <p id="status" class="status" role="status" aria-live="polite" hidden></p>
         </div>
@@ -97,20 +95,29 @@
         <h2><span class="num">3</span> Add to your backend</h2>
         <ol class="steps">
           <li>
-            Service URL (where this OTP server is running):
+            Service URL (auto-filled with this server):
             <input id="serviceUrl" type="url" />
-            <p class="muted small">Pre-filled with the hosted service URL. For local testing use <code>http://localhost:3000</code>.</p>
           </li>
           <li>
-            Copy this into your backend:
+            Add these lines to your backend's <code>.env</code> file (or hosting environment variables). Keep them secret and never put them in frontend code:
+            <div class="code-block env-block">
+              <div class="code-actions">
+                <button type="button" class="ghost small-btn" id="toggleEnvPass">Show</button>
+                <button type="button" class="copy" id="copyEnv">Copy .env</button>
+              </div>
+              <pre><code id="envSnippet"></code></pre>
+            </div>
+          </li>
+          <li>
+            Copy this helper into your backend (includes your custom app name and email wording):
             <div class="tabs" role="tablist">
-              <button role="tab" class="tab active" data-lang="node">Node.js</button>
-              <button role="tab" class="tab" data-lang="python">Python</button>
-              <button role="tab" class="tab" data-lang="curl">cURL</button>
-              <button role="tab" class="tab" data-lang="powershell">PowerShell</button>
+              <button type="button" role="tab" class="tab active" data-lang="node">Node.js</button>
+              <button type="button" role="tab" class="tab" data-lang="python">Python</button>
+              <button type="button" role="tab" class="tab" data-lang="curl">cURL</button>
+              <button type="button" role="tab" class="tab" data-lang="powershell">PowerShell</button>
             </div>
             <div class="code-block">
-              <button class="copy" id="copySnippet">Copy</button>
+              <button type="button" class="copy" id="copySnippet">Copy</button>
               <pre><code id="snippet"></code></pre>
             </div>
             <p class="muted small">
@@ -120,7 +127,7 @@
           </li>
         </ol>
         <div class="banner info">
-          <b>Security note:</b> Your Gmail App Password is sent to this service with every request. Only use a service URL you trust (your own server or one run by someone you trust). The password is never stored on the server — it's used once to send the email and then discarded.
+          <b>Security note:</b> Your Gmail App Password is sent over HTTPS only when sending an email and is immediately discarded — never saved or logged on this server. Always call this API from your backend server, never from browser JavaScript.
         </div>
       </section>
     </main>
