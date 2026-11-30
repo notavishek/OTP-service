@@ -16,7 +16,12 @@ export const DEFAULT_LOCKOUT = { windowMs: 24 * 60 * 60 * 1000, maxFailures: 15 
 const LOCKOUT_ERROR = 'Too many failed attempts for this email. Try again later.';
 const SAMPLE_CODE = '482917';
 const PUBLIC_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'public');
-const INDEX_HTML = fs.readFileSync(new URL('../public/index.html', import.meta.url), 'utf8');
+let INDEX_HTML = null;
+try {
+  INDEX_HTML = fs.readFileSync(new URL('../public/index.html', import.meta.url), 'utf8');
+} catch {
+  INDEX_HTML = null;
+}
 
 // Deliberately conservative: rejects whitespace, quotes, angle brackets and
 // separators so the address can never inject extra headers or recipients.
@@ -337,7 +342,8 @@ export function createApp({
 
   // Hosted developer UI (/, /styles.css, /setup.js)
   app.get('/', uiHeaders, (req, res) => {
-    res.type('html').send(INDEX_HTML);
+    if (INDEX_HTML) return res.type('html').send(INDEX_HTML);
+    return res.redirect('/index.html');
   });
   app.use(uiHeaders, express.static(PUBLIC_DIR));
 
